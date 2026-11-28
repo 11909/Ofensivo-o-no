@@ -56,7 +56,10 @@ término con su definición y sus **frases de ejemplo**, y propone categoría y 
 cd recoleccion
 python diccionarios_web.py descargar --urls fuentes_groserias.txt     # -> html_crudo/
 python diccionarios_web.py extraer --lexico lexico_mx.csv             # -> 2 CSV de salida
-# cuando hayas revisado lexico_candidatos.csv:
+# revisa lexico_candidatos.csv: escribe "si" o "no" en la columna `aprobar`
+# (puedes corregir `categoria` y escribir una `nota`), guarda y luego:
+python diccionarios_web.py fusionar --lexico lexico_mx.csv
+# alternativa automática, sin revisión manual:
 python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuentes 2
 ```
 
@@ -75,6 +78,10 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   (`id, texto, fuente, termino, categoria_termino, sugerencia, terminos_lexico, etiqueta`),
   que se puede pasar como `--corpus` a `construir_dataset.py`. Las frases de términos de
   `contexto` quedan con `etiqueta` vacía: etiquétalas a mano.
+- `fusionar` pasa al léxico solo los candidatos con `aprobar` = `si` (también `x`, `1`, `ok`)
+  y categoría `ofensivo`, `contexto` o `amistoso`; avisa si aprobaste uno con otra categoría.
+  No duplica términos y deja respaldo `.bak`. Si vuelves a correr `extraer`, tus marcas,
+  categorías corregidas y notas se conservan. Los marcados `no` tampoco entran con `--fusionar`.
 - `--fusionar` agrega al léxico solo términos nuevos con `--min-fuentes` sitios distintos y
   `--min-confianza`; deja respaldo `lexico_mx.csv.bak`. La nota dice solo `web (n fuentes)`:
   no se copian definiciones de terceros al repo. No subas el HTML ni los CSV extraídos.
