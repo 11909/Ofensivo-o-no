@@ -152,7 +152,7 @@ def entradas_solo_simbolos(n):
 def cargar_lexico(ruta):
     if not ruta:
         return []
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta, encoding="utf-8-sig") as f:
         return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")]
 
 
@@ -160,7 +160,7 @@ def cargar_corpus(ruta, col_texto, col_etiqueta):
     filas = []
     if not ruta:
         return filas
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
             filas.append((r[col_texto].strip(), int(r[col_etiqueta]), "corpus_real"))
     return filas
@@ -210,7 +210,7 @@ def main():
             unicas.append(f)
     random.shuffle(unicas)
 
-    with open(a.salida, "w", newline="", encoding="utf-8") as f:
+    with open(a.salida, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["texto", "etiqueta", "origen"])
         w.writerows(unicas)

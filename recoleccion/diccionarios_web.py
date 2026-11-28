@@ -163,7 +163,7 @@ class Descargador:
         return estado, archivo
 
     def guardar_indice(self):
-        with open(self.indice_ruta, "w", newline="", encoding="utf-8") as f:
+        with open(self.indice_ruta, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.DictWriter(f, fieldnames=["url", "archivo", "estado", "fecha"])
             w.writeheader()
             w.writerows(self.indice.values())
@@ -177,12 +177,12 @@ def nombre_archivo(url):
 def leer_indice(ruta):
     if not os.path.exists(ruta):
         return {}
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta, encoding="utf-8-sig") as f:
         return {fila["archivo"]: fila for fila in csv.DictReader(f)}
 
 
 def leer_urls(ruta):
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta, encoding="utf-8-sig") as f:
         urls = [l.split("#")[0].strip() for l in f]
     return [u for u in urls if u.startswith("http")]
 
@@ -708,7 +708,7 @@ def cmd_extraer(a):
     filas.sort(key=lambda f: (f["ya_en_lexico"] == "si", f["categoria"], -f["n_fuentes"], f["termino"]))
     campos = ["termino", "categoria", "confianza", "metodo", "n_fuentes", "fuentes",
               "ya_en_lexico", "definicion"]
-    with open(a.candidatos, "w", newline="", encoding="utf-8") as f:
+    with open(a.candidatos, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos, extrasaction="ignore")
         w.writeheader()
         w.writerows(filas)
@@ -726,7 +726,7 @@ def cmd_extraer(a):
                            "fuente": fuente, "termino": d["forma"],
                            "categoria_termino": cat_de[clave], "sugerencia": sug,
                            "terminos_lexico": terms, "etiqueta": etiqueta})
-    with open(a.frases, "w", newline="", encoding="utf-8") as f:
+    with open(a.frases, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["id", "texto", "fuente", "termino", "categoria_termino",
                                           "sugerencia", "terminos_lexico", "etiqueta"])
         w.writeheader()
