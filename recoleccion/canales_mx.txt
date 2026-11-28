@@ -1,6 +1,6 @@
 # Un canal por línea: @handle o ID de canal (UC...). Lo que va después de # se ignora.
-# Verifica cada handle abriendo youtube.com/@handle antes de correr el script;
-# si no existe, el script solo avisa "no encontrado" y sigue.
+# Handles verificados el 27/11/2026 (nombre y suscriptores entre paréntesis).
+# Si alguno deja de existir, el script solo avisa "no encontrado" y sigue.
 #
 # Un canal por línea: @handle o ID de canal (UC...). Lo que va después de # se ignora.
 
