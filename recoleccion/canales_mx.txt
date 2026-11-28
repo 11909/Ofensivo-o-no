@@ -15,14 +15,14 @@
 # --- Política: gobierno y partidos ---
 @GobiernodeMexico          # transmite la mañanera
 @ClaudiaSheinbaumP         # canal personal de la presidenta, también transmite la mañanera
-@PartidoMorenaMx
+@MorenaSí-u1q
 @AccionNacional
-@PRI_Nacional
-@MovimientoCiudadano
+@PRIOficialTV
+@MovCiudadanoMX
 
 # --- Opinión / sátira política ---
-@ChumelTorres
-@CanalCatorce
+@elpulso
+@CanalCatorcemx
 
 # --- Comedia ---
 @comedycentralla           # verificado; ojo: canal panregional con sede en Argentina
@@ -30,28 +30,29 @@
 
 # --- Fútbol / deportes ---
 @ESPNMX
-@TUDNMEX
+@TUDNMexico
 @FOXSportsMX
 @clarosports
 @LigaBBVAMX
-@ClubAmerica
-@Chivas
+@clubamerica
+@chivas
+@CFCruzAzul
 @CruzAzul
 @PumasMX
-@Rayados
-@TigresOficial
+@CFMonterreyoficial
+@tigresoficial
 
 # --- Reggaetón mexicano ---
-@ElBogueto
-@Bellakath
-@UzielitoMix
-@DaniFlow
-@YeriMua
-@KeniaOs
+@UC-6lK20fJE_YVW_nshsDwaA
+@UCNTROFYU5frZL7p7fAcKeEw
+@UC8Tzhso0iRBz1HGWBdyy4dw
+@UCWjf4BTPhE_FOW6S2_HLebA
+@UCaenpFd-M0FktGmCBTZyuZg
+@UCRKadhR7EuoyWM1zylxmbyA
 
 # --- Corridos tumbados / regional ---
 @pesopluma_oficial         # verificado
-@FuerzaRegida
-@NatanaelCanoOficial
-@JuniorH
-@GrupoFrontera
+@FUERZAREGIDA
+@natanaelcano777
+@JuniorH_Oficial
+@aimep3
