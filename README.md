@@ -29,6 +29,8 @@ datos/
           --max-por-video 300 --lexico lexico_mx.csv --salida comentarios_crudos.csv
    ```
    También puedes pasar videos sueltos: `--videos ID1 ID2` o un `.txt` con IDs.
+   Con `--orden time` trae los comentarios más recientes en vez de los más votados: salen más
+   comentarios ofensivos, que casi nunca llegan arriba por likes. Puedes correr ambos órdenes.
 
 La cuota gratuita es de 10,000 unidades diarias; cada página de 100 comentarios cuesta 1.
 El script no usa `search.list` (cuesta 100) y se detiene al llegar a `--presupuesto`.
@@ -56,6 +58,7 @@ término con su definición y sus **frases de ejemplo**, y propone categoría y 
 cd recoleccion
 python diccionarios_web.py descargar --urls fuentes_groserias.txt     # -> html_crudo/
 python diccionarios_web.py extraer --lexico lexico_mx.csv             # -> 2 CSV de salida
+python depurar_candidatos.py --lexico lexico_mx.csv                # quita inglés y traducciones
 # revisa lexico_candidatos.csv: escribe "si" o "no" en la columna `aprobar`
 # (puedes corregir `categoria` y escribir una `nota`), guarda y luego:
 python diccionarios_web.py fusionar --lexico lexico_mx.csv
@@ -78,6 +81,13 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   (`id, texto, fuente, termino, categoria_termino, sugerencia, terminos_lexico, etiqueta`),
   que se puede pasar como `--corpus` a `construir_dataset.py`. Las frases de términos de
   `contexto` quedan con `etiqueta` vacía: etiquétalas a mano.
+- `depurar_candidatos.py` limpia `lexico_candidatos.csv`: corta traducciones pegadas
+  ("naco -- tacky", "chido = cool", "fresa (snob)" → "naco", "chido", "fresa"), descarta
+  términos en inglés y encabezados ("asshole", "mexican slang meaning") y une los duplicados
+  que resultan, conservando tus marcas. Reescribe el archivo (respaldo `.bak`) y manda lo
+  descartado, con su `motivo`, a `lexico_candidatos_descartados.csv`. Usa `wordfreq` para
+  distinguir inglés de español; las groserías que no aparecen en ningún corpus se conservan.
+  `extraer` ya aplica la misma limpieza, pero conviene correrlo sobre archivos viejos.
 - `fusionar` pasa al léxico solo los candidatos con `aprobar` = `si` (también `x`, `1`, `ok`)
   y categoría `ofensivo`, `contexto` o `amistoso`; avisa si aprobaste uno con otra categoría.
   No duplica términos y deja respaldo `.bak`. Si vuelves a correr `extraer`, tus marcas,
