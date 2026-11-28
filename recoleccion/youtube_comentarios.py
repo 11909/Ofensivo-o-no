@@ -166,7 +166,7 @@ def cargar_lexico(ruta):
     if not ruta:
         return []
     lex = []
-    with open(ruta, encoding="utf-8") as f:
+    with open(ruta, encoding="utf-8-sig") as f:
         for fila in csv.DictReader(f):
             term = normalizar(fila["termino"].strip())
             if term:
@@ -197,7 +197,7 @@ def leer_lista(valores):
     out = []
     for v in valores or []:
         if os.path.isfile(v):
-            with open(v, encoding="utf-8") as f:
+            with open(v, encoding="utf-8-sig") as f:
                 out += [l.split("#")[0].strip() for l in f]
         else:
             out.append(v)
@@ -270,7 +270,7 @@ def main():
               f"(cuota usada: {yt.gastado})")
 
     campos = ["id", "texto", "video_id", "fuente", "sugerencia", "terminos_lexico", "etiqueta"]
-    with open(a.salida, "w", newline="", encoding="utf-8") as f:
+    with open(a.salida, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos)
         w.writeheader()
         w.writerows(filas)
