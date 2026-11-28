@@ -47,7 +47,13 @@ Salidas (todas en .gitignore salvo el léxico):
                           ya_en_lexico, definicion
   frases_diccionarios.csv id, texto, fuente, termino, categoria_termino, sugerencia,
                           terminos_lexico, etiqueta   (compatible con construir_dataset.py)
-  --fusionar agrega a lexico_mx.csv (con respaldo .bak) los candidatos nuevos que pasen
+  Revisión manual: en lexico_candidatos.csv escribe "si" o "no" en la columna `aprobar`
+  (puedes corregir `categoria` y escribir una `nota`) y luego corre
+      python diccionarios_web.py fusionar --lexico lexico_mx.csv
+  Solo pasan los marcados con "si" (también acepta x, 1, ok). Si vuelves a correr
+  'extraer', tus marcas, categorías corregidas y notas se conservan.
+  --fusionar (en extraer) es la vía automática: agrega a lexico_mx.csv (con respaldo .bak)
+  los candidatos nuevos no rechazados que pasen
   --min-fuentes y --min-confianza. La nota solo dice "web (n fuentes)": no se copian
   definiciones de terceros al repo.
 
@@ -63,6 +69,7 @@ import re
 import shutil
 import sys
 import time
+import unicodedata
 from collections import defaultdict
 from datetime import datetime
 from urllib import robotparser
@@ -706,8 +713,18 @@ def cmd_extraer(a):
 
     # --- candidatos al léxico ---------------------------------------------
     filas.sort(key=lambda f: (f["ya_en_lexico"] == "si", f["categoria"], -f["n_fuentes"], f["termino"]))
-    campos = ["termino", "categoria", "confianza", "metodo", "n_fuentes", "fuentes",
-              "ya_en_lexico", "definicion"]
+    previas = leer_marcas(a.candidatos)
+    for f in filas:
+        m = previas.get(f["clave"])
+        if m:                                   # respeta lo que ya revisaste a mano
+            f["aprobar"], f["nota"] = m["aprobar"], m["nota"]
+            if m["categoria"]:
+                f["categoria"] = m["categoria"]
+    if previas:
+        print(f"[extraer] se conservaron {sum(1 for f in filas if f['clave'] in previas)} marcas "
+              f"de 'aprobar' de {a.candidatos}")
+    campos = ["aprobar", "termino", "categoria", "confianza", "metodo", "n_fuentes", "fuentes",
+              "ya_en_lexico", "definicion", "nota"]
     with open(a.candidatos, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos, extrasaction="ignore")
         w.writeheader()
@@ -751,23 +768,95 @@ def fusionar(a, filas):
     if not a.lexico:
         sys.exit("--fusionar necesita --lexico")
     nuevos = [f for f in filas if f["ya_en_lexico"] == "no" and f["categoria"] in CATEGORIAS_LEXICO
-              and f["n_fuentes"] >= a.min_fuentes and f["confianza"] >= a.min_confianza]
-    if not nuevos:
-        print("[fusionar] ningún candidato pasa los filtros; léxico sin cambios")
-        return
-    shutil.copyfile(a.lexico, a.lexico + ".bak")
-    with open(a.lexico, "rb+") as f:            # asegura salto de línea final
+              and f["n_fuentes"] >= a.min_fuentes and f["confianza"] >= a.min_confianza
+              and marca(f.get("aprobar")) is not False]
+    agregar_al_lexico(a.lexico, [(n["termino"], n["categoria"], n.get("nota") or nota_auto(n))
+                                 for n in nuevos])
+
+
+SI = {"si", "s", "x", "1", "ok", "true", "yes", "y"}
+NO = {"no", "n", "0", "false"}
+
+
+def marca(valor):
+    """True = aprobado, False = rechazado, None = sin revisar."""
+    v = "".join(c for c in unicodedata.normalize("NFD", (valor or "").strip().lower())
+                if unicodedata.category(c) != "Mn")         # "Sí" -> "si"; conserva "1"
+    return True if v in SI else False if v in NO else None
+
+
+def nota_auto(f):
+    n = int(f["n_fuentes"])
+    return f"web ({n} fuente{'s' if n > 1 else ''}, {f['metodo']})"
+
+
+def leer_marcas(ruta):
+    """Lee aprobar/categoria/nota de un lexico_candidatos.csv ya revisado (si existe)."""
+    if not os.path.exists(ruta):
+        return {}
+    with open(ruta, encoding="utf-8-sig") as f:
+        lector = csv.DictReader(f)
+        if "aprobar" not in (lector.fieldnames or []):
+            return {}
+        return {normalizar(r["termino"]): {"aprobar": r["aprobar"].strip(),
+                                           "categoria": r["categoria"].strip().lower(),
+                                           "nota": (r.get("nota") or "").strip()}
+                for r in lector if (r.get("aprobar") or "").strip() or (r.get("nota") or "").strip()}
+
+
+def agregar_al_lexico(ruta, nuevos):
+    """Agrega (termino, categoria, nota) al léxico sin duplicar; deja respaldo .bak."""
+    existentes = {t for t, _, _ in cargar_lexico(ruta)}
+    vistos, filas = set(), []
+    for termino, categoria, nota in nuevos:
+        k = normalizar(termino)
+        if k and k not in existentes and k not in vistos:
+            vistos.add(k)
+            filas.append((termino, categoria, nota))
+    if not filas:
+        print("[fusionar] no hay términos nuevos que agregar; léxico sin cambios")
+        return 0
+    a_lexico = ruta
+    shutil.copyfile(a_lexico, a_lexico + ".bak")
+    with open(a_lexico, "rb+") as f:            # asegura salto de línea final
         f.seek(0, 2)
         if f.tell():
             f.seek(-1, 2)
             if f.read(1) != b"\n":
                 f.write(b"\n")
-    with open(a.lexico, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        for n in nuevos:
-            w.writerow([n["termino"], n["categoria"],
-                        f"web ({n['n_fuentes']} fuente{'s' if n['n_fuentes'] > 1 else ''}, {n['metodo']})"])
-    print(f"[fusionar] +{len(nuevos)} términos en {a.lexico} (respaldo: {a.lexico}.bak)")
+    with open(a_lexico, "a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(filas)
+    print(f"[fusionar] +{len(filas)} términos en {a_lexico} (respaldo: {a_lexico}.bak)")
+    return len(filas)
+
+
+def cmd_fusionar(a):
+    """Pasa al léxico SOLO los candidatos marcados en la columna 'aprobar'."""
+    if not os.path.exists(a.candidatos):
+        sys.exit(f"No existe {a.candidatos}; corre primero 'extraer'")
+    with open(a.candidatos, encoding="utf-8-sig") as f:
+        lector = csv.DictReader(f)
+        if "aprobar" not in (lector.fieldnames or []):
+            sys.exit(f"{a.candidatos} no tiene columna 'aprobar' (vuelve a correr 'extraer')")
+        filas = list(lector)
+    aprobados, invalidos, rechazados = [], [], 0
+    for r in filas:
+        m = marca(r.get("aprobar"))
+        if m is False:
+            rechazados += 1
+        if not m:
+            continue
+        cat = (r.get("categoria") or "").strip().lower()
+        if cat not in CATEGORIAS_LEXICO:
+            invalidos.append(f"{r['termino']} ({cat or 'vacía'})")
+            continue
+        aprobados.append((r["termino"].strip(), cat, (r.get("nota") or "").strip() or nota_auto(r)))
+    sin_revisar = len(filas) - len(aprobados) - len(invalidos) - rechazados
+    print(f"[fusionar] {len(aprobados)} aprobados, {rechazados} rechazados, {sin_revisar} sin revisar")
+    if invalidos:
+        print("[fusionar] OJO, aprobados con categoría inválida (usa ofensivo, contexto o amistoso), "
+              "no se agregaron: " + ", ".join(invalidos))
+    agregar_al_lexico(a.lexico, aprobados)
 
 
 # ==========================================================================
@@ -795,6 +884,10 @@ def main():
                        help="sitios distintos que deben mencionar el término para fusionarlo")
         p.add_argument("--min-confianza", type=float, default=0.6)
 
+    p = sub.add_parser("fusionar", help="pasa al léxico los candidatos marcados en 'aprobar'")
+    p.add_argument("--candidatos", default="lexico_candidatos.csv")
+    p.add_argument("--lexico", required=True, help="lexico_mx.csv")
+
     for nombre, ayuda in (("descargar", "baja los HTML"), ("extraer", "procesa los HTML"),
                           ("todo", "descargar + extraer")):
         p = sub.add_parser(nombre, help=ayuda)
@@ -805,6 +898,8 @@ def main():
             comunes_extraer(p)
 
     a = ap.parse_args()
+    if a.cmd == "fusionar":
+        return cmd_fusionar(a)
     if a.cmd in ("descargar", "todo"):
         cmd_descargar(a)
     if a.cmd in ("extraer", "todo"):
