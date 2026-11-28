@@ -82,6 +82,7 @@ from bs4 import BeautifulSoup, NavigableString
 # ambos recolectores etiqueten con exactamente las mismas reglas.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from youtube_comentarios import cargar_lexico, normalizar, prefiltrar  # noqa: E402
+from depurar_candidatos import cortar_traduccion, motivo_descarte  # noqa: E402
 
 AGENTE = "Ofensivo-o-no/1.0 (proyecto escolar ESCOM-IPN; descarga ocasional)"
 CATEGORIAS_LEXICO = ("ofensivo", "contexto", "amistoso")
@@ -214,11 +215,13 @@ def cmd_descargar(a):
 # ==========================================================================
 ETIQUETAS_EJEMPLO = re.compile(
     r"^\s*(?:(?:ejemplos?(?: de uso)?|ej\.|frases?(?: de ejemplo)?|uso|modo de uso|"
-    r"en una frase|se usa así)\s*[:\-–—]|por ejemplo\s*[:,]?)\s*", re.I)
+    r"en una frase|se usa así|examples?(?: sentences?)?|usage|in a sentence|e\.g\.)\s*[:\-–—]|"
+    r"(?:por ejemplo|for example|for instance|e\.g\.)\s*[:,]?)\s*", re.I)
 ETIQUETAS_CAMPO = re.compile(
     r"^\s*(significado(?: actual| original)?|definici[oó]n|origen|etimolog[ií]a|evoluci[oó]n|"
     r"sin[oó]nimos?|variantes?|categor[ií]a|nivel|tipo|regi[oó]n|traducci[oó]n|"
-    r"ejemplos?(?: de uso)?|ej\.?|uso|frases?)\s*$", re.I)
+    r"ejemplos?(?: de uso)?|ej\.?|uso|frases?|meaning|definition|origin|literally|"
+    r"translation|examples?|usage|register)\s*$", re.I)
 
 # Palabras que delatan que un encabezado NO es una entrada de diccionario
 PALABRAS_BASURA = {
@@ -242,7 +245,8 @@ RE_QUE_SIGNIFICA = re.compile(
 RE_INLINE = re.compile(r"^\s*(?:\d{1,3}[.)\-]\s*)?(?P<t>[^:–—=]{1,45}?)\s*[:–—=]\s+(?P<d>.{8,})$",
                        re.S)
 RE_GUION_INLINE = re.compile(r"^\s*(?:\d{1,3}[.)]\s*)?(?P<t>[^\-]{1,40}?)\s+-\s+(?P<d>.{8,})$", re.S)
-RE_EJEMPLO_MEDIO = re.compile(r"[.;,]?\s+(?:ejemplos?|ej\.|por ejemplo)\s*:\s*", re.I)
+RE_EJEMPLO_MEDIO = re.compile(
+    r"[.;,]?\s+(?:ejemplos?|ej\.|por ejemplo|examples?|e\.g\.|for example|usage)\s*[:,]\s*", re.I)
 RE_COMILLAS = re.compile(r"[\"“”«](?P<f>[^\"“”«»]{4,250})[\"“”»]")
 COMILLAS_EXTREMOS = "\"'“”«»‘’ "
 
@@ -387,7 +391,7 @@ class Entrada:
         m = RE_INLINE.match(texto)
         if m and ETIQUETAS_CAMPO.match(m.group("t")):
             campo = m.group("t").lower()
-            if campo.startswith(("ejemplo", "ej", "uso", "frase")):
+            if campo.startswith(("ejemplo", "ej", "uso", "frase", "example", "usage")):
                 self.ejemplos += frases_de(m.group("d"))
                 return
             texto = m.group("d")
@@ -395,7 +399,8 @@ class Entrada:
         # frases entre comillas que contienen el término dentro de la definición
         for mm in RE_COMILLAS.finditer(texto):
             f = limpiar_frase(mm.group("f"))
-            if f and len(f.split()) >= 2 and any(contiene(v, f) for v in variantes(self.termino)):
+            if f and len(f.split()) >= 2 and any(contiene(v, f)
+                                                 for v in variantes(cortar_traduccion(self.termino))):
                 self.ejemplos.append(f)
 
 
@@ -659,8 +664,8 @@ def cmd_extraer(a):
                 huerfanos += [(ej, fuente) for ej in e.ejemplos]
                 n_ej += len(e.ejemplos)
                 continue
-            for t in variantes(e.termino):
-                if not termino_valido(t):
+            for t in variantes(cortar_traduccion(e.termino)):   # "naco -- tacky" -> "naco"
+                if not termino_valido(t) or motivo_descarte(t):       # inglés, encabezados…
                     continue
                 d = agregado[normalizar(t)]
                 d["forma"] = d["forma"] or t
