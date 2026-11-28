@@ -231,13 +231,19 @@ def main():
     for canal in leer_lista(a.canales):
         try:
             playlist, titulo = playlist_de_subidas(yt, canal)
+            if not playlist:
+                print(f"[canal] {canal}: no encontrado", file=sys.stderr)
+                continue
+            vids = videos_recientes(yt, playlist, a.videos_por_canal)
         except ApiError as e:
+            if e.razon == "quotaExceeded":
+                print("Cuota diaria agotada al resolver canales.", file=sys.stderr)
+                break
             print(f"[canal] {canal}: {e}", file=sys.stderr)
             continue
-        if not playlist:
-            print(f"[canal] {canal}: no encontrado", file=sys.stderr)
-            continue
-        vids = videos_recientes(yt, playlist, a.videos_por_canal)
+        except RuntimeError as e:   # presupuesto (--presupuesto) agotado
+            print(f"{e}; se dejan de resolver canales.", file=sys.stderr)
+            break
         print(f"[canal] {titulo}: {len(vids)} videos")
         objetivos += [(v, titulo) for v in vids]
 
