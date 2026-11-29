@@ -150,10 +150,24 @@ def entradas_solo_simbolos(n):
 # 4. Construcción
 # --------------------------------------------------------------------------
 def cargar_lexico(ruta):
+    """Devuelve (insultos, mexicanismos_neutros).
+    - .txt: un insulto por línea (como antes).
+    - .csv (lexico_mx.csv): 'ofensivo' -> insultos, 'neutro' -> clase 0 sintética.
+      Los de 'contexto' no se usan en sintéticos: su etiqueta depende de la frase."""
     if not ruta:
-        return []
+        return [], []
+    if ruta.lower().endswith(".csv"):
+        insultos, neutros = [], []
+        with open(ruta, encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                t, c = r["termino"].strip().lower(), (r.get("categoria") or "").strip().lower()
+                if t and c == "ofensivo":
+                    insultos.append(t)
+                elif t and c == "neutro":
+                    neutros.append(t)
+        return insultos, neutros
     with open(ruta, encoding="utf-8-sig") as f:
-        return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")]
+        return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")], []
 
 
 def cargar_corpus(ruta, col_texto, col_etiqueta):
@@ -166,7 +180,7 @@ def cargar_corpus(ruta, col_texto, col_etiqueta):
     return filas
 
 
-def generar(insultos, n_por_clase, p_aumento):
+def generar(insultos, n_por_clase, p_aumento, neutros_extra=()):
     filas = []
     for _ in range(n_por_clase):
         t = random.choice(PLANTILLAS_OFENSIVAS).format(x=random.choice(insultos))
@@ -175,7 +189,7 @@ def generar(insultos, n_por_clase, p_aumento):
         else:
             filas.append((t, 1, "sintetico"))
 
-    neutros_fuente = EXPRESIONES_NO_OFENSIVAS + FALSOS_AMIGOS
+    neutros_fuente = EXPRESIONES_NO_OFENSIVAS + FALSOS_AMIGOS + list(neutros_extra)
     for _ in range(n_por_clase):
         t = random.choice(PLANTILLAS_NEUTRAS).format(y=random.choice(neutros_fuente))
         if random.random() < p_aumento:
@@ -187,7 +201,8 @@ def generar(insultos, n_por_clase, p_aumento):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lexico", help="txt con insultos, uno por línea")
+    ap.add_argument("--lexico", help="lexico_mx.csv (ofensivo -> insultos, neutro -> clase 0) "
+                                     "o un .txt con un insulto por línea")
     ap.add_argument("--corpus", help="CSV etiquetado real (opcional)")
     ap.add_argument("--col-texto", default="texto")
     ap.add_argument("--col-etiqueta", default="etiqueta")
@@ -197,9 +212,10 @@ def main():
     ap.add_argument("--salida", default="dataset.csv")
     a = ap.parse_args()
 
-    insultos = sorted(set(INSULTOS_BASE + cargar_lexico(a.lexico)))
+    del_lexico, neutros = cargar_lexico(a.lexico)
+    insultos = sorted(set(INSULTOS_BASE + del_lexico))
     filas = cargar_corpus(a.corpus, a.col_texto, a.col_etiqueta)
-    filas += generar(insultos, a.n, a.p_aumento)
+    filas += generar(insultos, a.n, a.p_aumento, sorted(set(neutros)))
     filas += [(t, 0, "solo_simbolos") for t in entradas_solo_simbolos(a.n_simbolos)]
 
     # quitar duplicados exactos

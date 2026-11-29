@@ -162,7 +162,8 @@ def normalizar(t):
 
 
 def cargar_lexico(ruta):
-    """CSV con columnas: termino, categoria (ofensivo | contexto | amistoso)."""
+    """CSV con columnas: termino, categoria (ofensivo | contexto | neutro).
+    'amistoso' (categoría anterior) se lee como 'contexto'."""
     if not ruta:
         return []
     lex = []
@@ -171,7 +172,8 @@ def cargar_lexico(ruta):
             term = normalizar(fila["termino"].strip())
             if term:
                 patron = re.compile(r"(?<!\w)" + re.escape(term) + r"\w{0,3}(?!\w)")
-                lex.append((term, fila.get("categoria", "ofensivo").strip(), patron))
+                cat = (fila.get("categoria") or "ofensivo").strip().lower()
+                lex.append((term, "contexto" if cat == "amistoso" else cat, patron))
     # términos largos primero (frases antes que palabras sueltas)
     return sorted(lex, key=lambda x: -len(x[0]))
 
@@ -184,10 +186,10 @@ def prefiltrar(texto, lexico):
             hallados.setdefault(cat, []).append(term)
     if "ofensivo" in hallados:
         sugerencia = "candidato_ofensivo"
-    elif hallados:
-        sugerencia = "revisar"           # groserías de contexto o amistosas
+    elif "contexto" in hallados:
+        sugerencia = "revisar"           # groserías que pueden ofender o ser amistosas
     else:
-        sugerencia = "candidato_no_ofensivo"
+        sugerencia = "candidato_no_ofensivo"   # sin groserías (puede traer mexicanismos neutros)
     terminos = sorted({t for ts in hallados.values() for t in ts})
     return sugerencia, "|".join(terminos)
 
