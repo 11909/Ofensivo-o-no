@@ -29,17 +29,18 @@ Cómo se extrae (no hay un formato único, así que se combinan estrategias):
   ("…", “…”, «…») que contienen el término.
 
 Etiquetado:
-  - Categoría del término (ofensivo | contexto | amistoso | neutro):
+  - Categoría del término (ofensivo | contexto | neutro):
       a) si ya está en lexico_mx.csv, se usa la de ahí;
       b) si no, reglas con palabras clave sobre la definición ("insulto", "despectivo",
          "saludo", "depende del contexto", "vulgar"…);
       c) lo que las reglas no deciden lo predice una red neuronal pequeña (MLP sobre
          n-gramas de caracteres) entrenada con (a) y (b). Si la red duda -> "revisar".
-    "neutro" = modismo mexicano que NO es grosería (p. ej. "¿bueno?" al contestar el
-    teléfono). No entra al léxico, pero sus ejemplos sirven como clase 0.
-  - Etiqueta de cada frase: término ofensivo -> 1; amistoso/neutro -> 0; de contexto ->
-    se decide con el prefiltro del léxico y patrones de insulto directo ("eres un…",
-    "vete a…"), y si no queda claro se deja vacía con sugerencia "revisar".
+    "contexto" = grosería que puede ofender o ser amistosa según la frase (pinche, güey).
+    "neutro" = mexicanismo que NO es grosería (padrísimo, chamba, ¿bueno?). También entra
+    al léxico; sus ejemplos sirven como clase 0.
+  - Etiqueta de cada frase: término ofensivo -> 1; neutro -> 0; de contexto -> vacía,
+    con sugerencia "candidato_ofensivo" si hay insulto directo ("eres un…", "vete a…") u
+    otra grosería ofensiva, o "probable_no_ofensivo" si no.
   Todo es una PROPUESTA: revisa las columnas `confianza` y `sugerencia` antes de entrenar.
 
 Salidas (todas en .gitignore salvo el léxico):
@@ -85,7 +86,13 @@ from youtube_comentarios import cargar_lexico, normalizar, prefiltrar  # noqa: E
 from depurar_candidatos import cortar_traduccion, motivo_descarte  # noqa: E402
 
 AGENTE = "Ofensivo-o-no/1.0 (proyecto escolar ESCOM-IPN; descarga ocasional)"
-CATEGORIAS_LEXICO = ("ofensivo", "contexto", "amistoso")
+CATEGORIAS_LEXICO = ("ofensivo", "contexto", "neutro")
+
+
+def canon_cat(c):
+    """Normaliza la categoría; 'amistoso' (esquema anterior) pasa a 'contexto'."""
+    c = (c or "").strip().lower()
+    return "contexto" if c == "amistoso" else c
 
 
 # ==========================================================================
@@ -538,7 +545,7 @@ REGLAS = {
         r"para (?:agredir|atacar|ofender|molestar a)", r"llamar a alguien",
         r"a la (?:madre|verga|chingada)", r"deshonr",
     ],
-    "amistoso": [
+    "positivo": [
         r"amistos", r"carin", r"afectuos", r"entre amigos", r"de confianza", r"saludo",
         r"sorpresa", r"asombro", r"incredulidad", r"admiracion", r"elogi", r"excelente",
         r"muy buen[oa]", r"genial", r"increible", r"padr[ei]simo", r"afirmacion", r"de acuerdo",
@@ -573,16 +580,16 @@ def categoria_por_reglas(termino, definicion):
     raiz_vulgar = bool(RE_RAIZ_VULGAR.search(normalizar(termino)))
     votos = {c: sum(1 for p in ps if p.search(t)) for c, ps in _REGLAS.items()}
     vulgar = sum(1 for p in _VULGAR if p.search(t)) + raiz_vulgar
-    if votos["contexto"] and (votos["ofensivo"] or votos["amistoso"]):
+    if votos["contexto"] and (votos["ofensivo"] or votos["positivo"]):
         return "contexto", 0.75
-    if votos["ofensivo"] and votos["amistoso"]:
+    if votos["ofensivo"] and votos["positivo"]:
         return "contexto", 0.65         # se describe de las dos formas
     if votos["ofensivo"]:
         return "ofensivo", min(0.95, 0.6 + 0.1 * votos["ofensivo"])
-    if votos["amistoso"]:
-        if not vulgar:                   # modismo sin grosería (padre, neta, cuate…)
-            return "neutro", min(0.85, 0.55 + 0.1 * votos["amistoso"])
-        return "amistoso", min(0.9, 0.55 + 0.1 * votos["amistoso"])
+    if votos["positivo"]:
+        if not vulgar:                   # mexicanismo sin grosería (padre, neta, cuate…)
+            return "neutro", min(0.85, 0.55 + 0.1 * votos["positivo"])
+        return "contexto", min(0.85, 0.55 + 0.1 * votos["positivo"])   # grosería en buen plan
     if votos["contexto"]:
         return "contexto", 0.6
     if vulgar:
@@ -628,13 +635,15 @@ def etiquetar_frase(frase, cat_termino, lexico):
     directo = bool(RE_INSULTO_DIRECTO.search(normalizar(frase)))
     if cat_termino == "ofensivo":
         return "candidato_ofensivo", terms, "1"
-    if cat_termino in ("amistoso", "neutro"):
+    if cat_termino == "neutro":
         if sug == "candidato_ofensivo" or directo:
             return "revisar", terms, ""              # trae otra grosería ofensiva
         return "candidato_no_ofensivo", terms, "0"
-    # contexto o sin decidir
+    # contexto o sin decidir: la decides tú; la sugerencia te dice hacia dónde apunta
     if sug == "candidato_ofensivo" or directo:
         return "candidato_ofensivo", terms, "1" if directo and sug == "candidato_ofensivo" else ""
+    if cat_termino == "contexto":
+        return "probable_no_ofensivo", terms, ""     # grosería sin señales de insulto
     return "revisar", terms, ""
 
 
@@ -643,7 +652,7 @@ def etiquetar_frase(frase, cat_termino, lexico):
 # ==========================================================================
 def cmd_extraer(a):
     lexico = cargar_lexico(a.lexico) if a.lexico else []
-    en_lexico = {term: cat for term, cat, _ in lexico}
+    en_lexico = {term: canon_cat(cat) for term, cat, _ in lexico}
     indice = leer_indice(os.path.join(a.dir, "indice.csv"))
 
     archivos = sorted(f for f in os.listdir(a.dir) if f.lower().endswith((".html", ".htm")))
@@ -804,7 +813,7 @@ def leer_marcas(ruta):
         if "aprobar" not in (lector.fieldnames or []):
             return {}
         return {normalizar(r["termino"]): {"aprobar": r["aprobar"].strip(),
-                                           "categoria": r["categoria"].strip().lower(),
+                                           "categoria": canon_cat(r["categoria"]),
                                            "nota": (r.get("nota") or "").strip()}
                 for r in lector if (r.get("aprobar") or "").strip() or (r.get("nota") or "").strip()}
 
@@ -835,6 +844,26 @@ def agregar_al_lexico(ruta, nuevos):
     return len(filas)
 
 
+def cmd_migrar(a):
+    """Convierte un léxico con el esquema anterior: amistoso -> contexto."""
+    with open(a.lexico, encoding="utf-8-sig") as f:
+        lector = csv.DictReader(f)
+        campos, filas = lector.fieldnames, list(lector)
+    cambiados = [r["termino"] for r in filas if (r.get("categoria") or "").strip().lower() == "amistoso"]
+    if not cambiados:
+        print("[migrar] el léxico no tiene términos 'amistoso'; sin cambios")
+        return
+    shutil.copyfile(a.lexico, a.lexico + ".bak")
+    for r in filas:
+        r["categoria"] = canon_cat(r.get("categoria"))
+    with open(a.lexico, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=campos)
+        w.writeheader()
+        w.writerows(filas)
+    print(f"[migrar] {len(cambiados)} términos amistoso -> contexto: {', '.join(cambiados)} "
+          f"(respaldo: {a.lexico}.bak)")
+
+
 def cmd_fusionar(a):
     """Pasa al léxico SOLO los candidatos marcados en la columna 'aprobar'."""
     if not os.path.exists(a.candidatos):
@@ -851,7 +880,7 @@ def cmd_fusionar(a):
             rechazados += 1
         if not m:
             continue
-        cat = (r.get("categoria") or "").strip().lower()
+        cat = canon_cat(r.get("categoria"))
         if cat not in CATEGORIAS_LEXICO:
             invalidos.append(f"{r['termino']} ({cat or 'vacía'})")
             continue
@@ -859,7 +888,7 @@ def cmd_fusionar(a):
     sin_revisar = len(filas) - len(aprobados) - len(invalidos) - rechazados
     print(f"[fusionar] {len(aprobados)} aprobados, {rechazados} rechazados, {sin_revisar} sin revisar")
     if invalidos:
-        print("[fusionar] OJO, aprobados con categoría inválida (usa ofensivo, contexto o amistoso), "
+        print("[fusionar] OJO, aprobados con categoría inválida (usa ofensivo, contexto o neutro), "
               "no se agregaron: " + ", ".join(invalidos))
     agregar_al_lexico(a.lexico, aprobados)
 
@@ -893,6 +922,9 @@ def main():
     p.add_argument("--candidatos", default="lexico_candidatos.csv")
     p.add_argument("--lexico", required=True, help="lexico_mx.csv")
 
+    p = sub.add_parser("migrar", help="convierte 'amistoso' en 'contexto' en el léxico")
+    p.add_argument("--lexico", required=True, help="lexico_mx.csv")
+
     for nombre, ayuda in (("descargar", "baja los HTML"), ("extraer", "procesa los HTML"),
                           ("todo", "descargar + extraer")):
         p = sub.add_parser(nombre, help=ayuda)
@@ -905,6 +937,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "fusionar":
         return cmd_fusionar(a)
+    if a.cmd == "migrar":
+        return cmd_migrar(a)
     if a.cmd in ("descargar", "todo"):
         cmd_descargar(a)
     if a.cmd in ("extraer", "todo"):

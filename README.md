@@ -72,15 +72,19 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
 - **Extracción**: combina `<dl>`, tablas, encabezados numerados ("4. Pinche", "¿Qué significa
   X?") y viñetas "**Término**: definición". Son ejemplos lo que sigue a "Ejemplo:", el texto en
   cursiva/`<blockquote>` y las frases entre comillas que contienen el término.
-- **Categoría del término** (`ofensivo | contexto | amistoso | neutro`): léxico existente →
+- **Categoría del término** (`ofensivo | contexto | neutro`): léxico existente →
   reglas sobre la definición → red neuronal pequeña (MLP, TF-IDF de n-gramas de caracteres)
   entrenada con lo anterior para lo que las reglas no deciden. Con baja confianza → `revisar`.
-  `neutro` = modismo que no es grosería ("¿bueno?", "chamba"): no entra al léxico, pero sus
-  ejemplos sirven como clase 0.
+  - `ofensivo`: insulto casi siempre (pendejo, culero).
+  - `contexto`: grosería que puede ofender o ser amistosa según la frase (pinche, güey, no mames).
+  - `neutro`: mexicanismo que no es grosería (padrísimo, chamba, neta).
+  La categoría `amistoso` del esquema anterior se lee como `contexto`; para convertir tu léxico:
+  `python diccionarios_web.py migrar --lexico lexico_mx.csv`.
 - **Salidas**: `lexico_candidatos.csv` (para revisar) y `frases_diccionarios.csv`
   (`id, texto, fuente, termino, categoria_termino, sugerencia, terminos_lexico, etiqueta`),
   que se puede pasar como `--corpus` a `construir_dataset.py`. Las frases de términos de
-  `contexto` quedan con `etiqueta` vacía: etiquétalas a mano.
+  `contexto` quedan con `etiqueta` vacía para que las etiquetes a mano; la `sugerencia` dice
+  `candidato_ofensivo` si hay insulto directo o `probable_no_ofensivo` si no.
 - `depurar_candidatos.py` limpia `lexico_candidatos.csv`: corta traducciones pegadas
   ("naco -- tacky", "chido = cool", "fresa (snob)" → "naco", "chido", "fresa"), descarta
   términos en inglés y encabezados ("asshole", "mexican slang meaning") y une los duplicados
@@ -89,7 +93,7 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   distinguir inglés de español; las groserías que no aparecen en ningún corpus se conservan.
   `extraer` ya aplica la misma limpieza, pero conviene correrlo sobre archivos viejos.
 - `fusionar` pasa al léxico solo los candidatos con `aprobar` = `si` (también `x`, `1`, `ok`)
-  y categoría `ofensivo`, `contexto` o `amistoso`; avisa si aprobaste uno con otra categoría.
+  y categoría `ofensivo`, `contexto` o `neutro`; avisa si aprobaste uno con otra categoría.
   No duplica términos y deja respaldo `.bak`. Si vuelves a correr `extraer`, tus marcas,
   categorías corregidas y notas se conservan. Los marcados `no` tampoco entran con `--fusionar`.
 - `--fusionar` agrega al léxico solo términos nuevos con `--min-fuentes` sitios distintos y
@@ -98,9 +102,14 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
 
 ## 3. Construir el dataset final
 
+`--lexico` acepta `lexico_mx.csv` directamente: los términos `ofensivo` rellenan las plantillas
+ofensivas y los `neutro` se agregan a los ejemplos sintéticos no ofensivos. Los de `contexto`
+no se usan en sintéticos porque su etiqueta depende de la frase. Sigue aceptando un `.txt`
+con un insulto por línea.
+
 ```bash
 cd datos
-python construir_dataset.py --lexico lexico.txt --corpus etiquetados.csv --salida dataset.csv
+python construir_dataset.py --lexico ../recoleccion/lexico_mx.csv --corpus etiquetados.csv --salida dataset.csv
 ```
 Mezcla el corpus etiquetado (columnas `texto, etiqueta`) con ejemplos sintéticos y aplica
 aumentación ruidosa (puntuación, emoticonos, leetspeak, letras repetidas, censura) a ambas clases.
