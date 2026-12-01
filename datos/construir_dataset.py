@@ -171,12 +171,19 @@ def cargar_lexico(ruta):
 
 
 def cargar_corpus(ruta, col_texto, col_etiqueta):
-    filas = []
+    """Filas sin etiqueta (o con algo distinto de 0/1) se omiten: aún no las revisas."""
+    filas, omitidas = [], 0
     if not ruta:
         return filas
     with open(ruta, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
-            filas.append((r[col_texto].strip(), int(r[col_etiqueta]), "corpus_real"))
+            etiqueta = (r.get(col_etiqueta) or "").strip()
+            if etiqueta not in ("0", "1"):
+                omitidas += 1
+                continue
+            filas.append((r[col_texto].strip(), int(etiqueta), "corpus_real"))
+    if omitidas:
+        print(f"[corpus] {omitidas} filas sin etiqueta 0/1 omitidas de {ruta}")
     return filas
 
 
