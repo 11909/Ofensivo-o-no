@@ -10,6 +10,7 @@ recoleccion/
   canales_mx.txt           # canales a recolectar (noticieros, deportes, etc.)
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
+  redes_html.py            # extrae comentarios de HTML crudo de redes sociales + términos nuevos
 datos/
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
@@ -100,7 +101,49 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   `--min-confianza`; deja respaldo `lexico_mx.csv.bak`. La nota dice solo `web (n fuentes)`:
   no se copian definiciones de terceros al repo. No subas el HTML ni los CSV extraídos.
 
-## 3. Construir el dataset final
+## 3. Extraer groserías de HTML crudo de redes sociales
+
+`redes_html.py` toma HTML guardado de **X/Twitter, Facebook, Instagram, TikTok, Reddit,
+YouTube o Threads** (cualquier otro sitio pasa por un extractor genérico), saca cada
+publicación/comentario, lo anonimiza y lo prefiltra con el léxico. Además busca **términos
+nuevos** con patrones de insulto ("eres un X", "no seas X", "pedazo de X", "pinche X",
+"X de mierda") para proponerlos al léxico.
+
+Las redes cargan los comentarios con JavaScript, así que guarda la página **ya desplegada**:
+`Ctrl+S` → "Página web completa", o `F12` → clic derecho en `<html>` → Copiar → "Copiar outerHTML"
+y pégalo en un `.html`. Si guardaste "solo HTML" y el DOM viene vacío, el script intenta sacar
+los textos del JSON embebido en `<script>`.
+
+```bash
+cd recoleccion
+python redes_html.py --lexico lexico_mx.csv                    # todo lo que haya en html_redes/
+python redes_html.py hilo1.html hilo2.html --lexico lexico_mx.csv
+python redes_html.py - --lexico lexico_mx.csv < pegado.html    # desde stdin
+python redes_html.py --lexico lexico_mx.csv --solo-groserias   # descarta textos limpios
+```
+
+- `frases_redes.csv` (`id, texto, plataforma, fuente, sugerencia, terminos_lexico,
+  terminos_nuevos, etiqueta`) **se acumula**: cada corrida agrega solo textos nuevos y conserva
+  las etiquetas que ya pusiste. Llena `etiqueta` (1/0) y pásalo como `--corpus` a
+  `construir_dataset.py`; las filas sin etiquetar se omiten.
+- `sugerencia`: `candidato_ofensivo`, `revisar` (grosería de contexto, insulto directo o
+  término nuevo) o `candidato_no_ofensivo`. Sirve para priorizar, no es la etiqueta.
+- `lexico_candidatos_redes.csv` tiene el mismo formato que `lexico_candidatos.csv` (más
+  `n_textos` y un `ejemplo`). Se recalcula con todo el CSV acumulado; agrupa plurales y
+  femeninos (rateros/ratera → ratero) y descarta lo que ya está en el léxico. Los patrones
+  fuertes ("eres un X", "no seas X", "pedazo de X") proponen `ofensivo`; los débiles
+  ("pinche X", "X de mierda", donde X suele ser el blanco: "pinche gobierno") proponen
+  `revisar`. Marca `aprobar` y fusiona igual que con los diccionarios:
+  ```bash
+  python diccionarios_web.py fusionar --candidatos lexico_candidatos_redes.csv --lexico lexico_mx.csv
+  ```
+  Con `wordfreq` instalado, las palabras muy comunes bajan de confianza.
+- Privacidad: los nombres de usuario van en enlaces y se excluyen; menciones, URLs, correos y
+  teléfonos se reemplazan por `@usuario`, `<URL>`, `<EMAIL>`, `<TEL>`. La `fuente` es el sitio
+  más un hash de la publicación (la URL puede traer el usuario). `html_redes/` y los CSV están
+  en `.gitignore`.
+
+## 4. Construir el dataset final
 
 `--lexico` acepta `lexico_mx.csv` directamente: los términos `ofensivo` rellenan las plantillas
 ofensivas y los `neutro` se agregan a los ejemplos sintéticos no ofensivos. Los de `contexto`
@@ -110,6 +153,7 @@ con un insulto por línea.
 ```bash
 cd datos
 python construir_dataset.py --lexico ../recoleccion/lexico_mx.csv --corpus etiquetados.csv --salida dataset.csv
+# p. ej. --corpus ../recoleccion/frases_redes.csv (solo usa filas con etiqueta 0/1)
 ```
 Mezcla el corpus etiquetado (columnas `texto, etiqueta`) con ejemplos sintéticos y aplica
 aumentación ruidosa (puntuación, emoticonos, leetspeak, letras repetidas, censura) a ambas clases.

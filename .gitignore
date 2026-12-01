@@ -4,4 +4,5 @@
 __pycache__/
 # HTML descargado de sitios de terceros
 recoleccion/html_crudo/
+recoleccion/html_redes/
 *.bak

@@ -801,7 +801,8 @@ def marca(valor):
 
 def nota_auto(f):
     n = int(f["n_fuentes"])
-    return f"web ({n} fuente{'s' if n > 1 else ''}, {f['metodo']})"
+    origen = "redes" if str(f.get("metodo", "")).startswith("redes:") else "web"
+    return f"{origen} ({n} fuente{'s' if n > 1 else ''}, {f['metodo']})"
 
 
 def leer_marcas(ruta):
