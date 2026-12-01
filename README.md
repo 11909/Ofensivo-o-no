@@ -10,6 +10,8 @@ recoleccion/
   canales_mx.txt           # canales a recolectar (noticieros, deportes, etc.)
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
+  redes_sociales.py        # extrae textos de páginas guardadas de X, Reddit y Facebook
+                           # y propone términos nuevos para el léxico
 datos/
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
@@ -72,15 +74,19 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
 - **Extracción**: combina `<dl>`, tablas, encabezados numerados ("4. Pinche", "¿Qué significa
   X?") y viñetas "**Término**: definición". Son ejemplos lo que sigue a "Ejemplo:", el texto en
   cursiva/`<blockquote>` y las frases entre comillas que contienen el término.
-- **Categoría del término** (`ofensivo | contexto | amistoso | neutro`): léxico existente →
+- **Categoría del término** (`ofensivo | contexto | neutro`): léxico existente →
   reglas sobre la definición → red neuronal pequeña (MLP, TF-IDF de n-gramas de caracteres)
   entrenada con lo anterior para lo que las reglas no deciden. Con baja confianza → `revisar`.
-  `neutro` = modismo que no es grosería ("¿bueno?", "chamba"): no entra al léxico, pero sus
-  ejemplos sirven como clase 0.
+  - `ofensivo`: insulto casi siempre (pendejo, culero).
+  - `contexto`: grosería que puede ofender o ser amistosa según la frase (pinche, güey, no mames).
+  - `neutro`: mexicanismo que no es grosería (padrísimo, chamba, neta).
+  La categoría `amistoso` del esquema anterior se lee como `contexto`; para convertir tu léxico:
+  `python diccionarios_web.py migrar --lexico lexico_mx.csv`.
 - **Salidas**: `lexico_candidatos.csv` (para revisar) y `frases_diccionarios.csv`
   (`id, texto, fuente, termino, categoria_termino, sugerencia, terminos_lexico, etiqueta`),
   que se puede pasar como `--corpus` a `construir_dataset.py`. Las frases de términos de
-  `contexto` quedan con `etiqueta` vacía: etiquétalas a mano.
+  `contexto` quedan con `etiqueta` vacía para que las etiquetes a mano; la `sugerencia` dice
+  `candidato_ofensivo` si hay insulto directo o `probable_no_ofensivo` si no.
 - `depurar_candidatos.py` limpia `lexico_candidatos.csv`: corta traducciones pegadas
   ("naco -- tacky", "chido = cool", "fresa (snob)" → "naco", "chido", "fresa"), descarta
   términos en inglés y encabezados ("asshole", "mexican slang meaning") y une los duplicados
@@ -89,18 +95,75 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   distinguir inglés de español; las groserías que no aparecen en ningún corpus se conservan.
   `extraer` ya aplica la misma limpieza, pero conviene correrlo sobre archivos viejos.
 - `fusionar` pasa al léxico solo los candidatos con `aprobar` = `si` (también `x`, `1`, `ok`)
-  y categoría `ofensivo`, `contexto` o `amistoso`; avisa si aprobaste uno con otra categoría.
+  y categoría `ofensivo`, `contexto` o `neutro`; avisa si aprobaste uno con otra categoría.
   No duplica términos y deja respaldo `.bak`. Si vuelves a correr `extraer`, tus marcas,
   categorías corregidas y notas se conservan. Los marcados `no` tampoco entran con `--fusionar`.
 - `--fusionar` agrega al léxico solo términos nuevos con `--min-fuentes` sitios distintos y
   `--min-confianza`; deja respaldo `lexico_mx.csv.bak`. La nota dice solo `web (n fuentes)`:
   no se copian definiciones de terceros al repo. No subas el HTML ni los CSV extraídos.
 
-## 3. Construir el dataset final
+## 3. X, Reddit y Facebook (páginas guardadas desde el navegador)
+
+`redes_sociales.py` **no hace peticiones a ninguna red**: procesa páginas que guardas tú.
+Las tres redes prohíben el scraping automatizado, la API de Reddit requiere aprobación manual
+desde noviembre de 2025 y la de Facebook solo da comentarios de páginas que administras.
+Sirve para dos cosas: sumar comentarios mexicanos al corpus y **hacer crecer el léxico** con
+groserías que todavía no tiene.
+
+1. Abre la página con tu sesión y guárdala con Ctrl+S → "Página web, solo HTML" en
+   `recoleccion/html_redes/` (puedes usar subcarpetas). **La red se detecta sola.**
+   - **X**: busca algo como `pinche lang:es` o `"no mames" lang:es`, o abre las respuestas a un
+     noticiero.
+   - **Reddit**: abre el hilo (r/mexico, r/mexicocity, fútbol, política), de preferencia en
+     `old.reddit.com`, que da un HTML más limpio, y despliega "load more comments".
+   - **Facebook**: abre la publicación (p. ej. de un noticiero), cambia el orden a "Todos los
+     comentarios" y despliega las respuestas y los "Ver más".
+
+   Estas redes solo dejan en la página lo cercano a la pantalla: guarda varias veces mientras
+   bajas; los duplicados se eliminan solos.
+2. Ciclo de trabajo:
+   ```bash
+   cd recoleccion
+   python redes_sociales.py extraer  --lexico lexico_mx.csv   # html_redes/ -> comentarios_redes.csv
+   # etiqueta la columna `etiqueta` (1 ofensivo, 0 no ofensivo)
+   python redes_sociales.py proponer --lexico lexico_mx.csv   # -> lexico_candidatos_redes.csv
+   # marca "si"/"no" en `aprobar` (corrige `categoria` si hace falta)
+   python diccionarios_web.py fusionar --candidatos lexico_candidatos_redes.csv --lexico lexico_mx.csv
+   python redes_sociales.py extraer  --lexico lexico_mx.csv   # re-prefiltra con el léxico nuevo
+   ```
+   Con los términos nuevos, busca más páginas que los usen y repite.
+
+- **extraer**: lee publicaciones, comentarios y respuestas, y conserva los emojis, la puntuación
+  y los emoticonos.
+  - **X**: `<article data-testid="tweet">`, incluidos los tweets citados.
+  - **Reddit**: `div.thing.comment` en old.reddit, `<shreddit-comment>` en el Reddit nuevo. Descarta `[deleted]`.
+  - **Facebook**: `role="article"` de comentarios y sus `dir="auto"`, sin nombres de autor ni botones.
+    Sus clases CSS cambian seguido, así que si una página da 0 textos el script lo avisa.
+
+  Reconstruye el CSV desde **todos** los HTML cada vez, pero **conserva tus etiquetas** (por `id`),
+  así que al crecer el léxico se actualiza la `sugerencia` sin perder trabajo. Columnas:
+  `id, texto, fuente, tipo, fecha, sugerencia, terminos_lexico, etiqueta`
+  (compatible con `construir_dataset.py --corpus`).
+- **proponer**: compara palabras y bigramas de los textos etiquetados como 1 contra los
+  etiquetados como 0 (log-odds suavizado) y propone los que no están en el léxico, con un texto
+  de `ejemplo`. Propone `ofensivo` si nunca aparecen en textos no ofensivos y `contexto` si sí.
+  Con menos de `--min-etiquetados` (30) textos etiquetados como 1 usa la `sugerencia` del
+  prefiltro, que es menos fiable. Funciona también con `comentarios_crudos.csv` de YouTube
+  (`--comentarios comentarios_crudos.csv`). Al volver a proponer conserva tus marcas de `aprobar`.
+- **Privacidad**: no se guarda usuario, nombre ni ID original; el `id` es un hash del texto y
+  las menciones (`@`, `u/`) y enlaces se reemplazan por `@usuario` y `<URL>`. `html_redes/` y
+  los CSV están en `.gitignore`: no subas los textos crudos.
+
+## 4. Construir el dataset final
+
+`--lexico` acepta `lexico_mx.csv` directamente: los términos `ofensivo` rellenan las plantillas
+ofensivas y los `neutro` se agregan a los ejemplos sintéticos no ofensivos. Los de `contexto`
+no se usan en sintéticos porque su etiqueta depende de la frase. Sigue aceptando un `.txt`
+con un insulto por línea.
 
 ```bash
 cd datos
-python construir_dataset.py --lexico lexico.txt --corpus etiquetados.csv --salida dataset.csv
+python construir_dataset.py --lexico ../recoleccion/lexico_mx.csv --corpus etiquetados.csv --salida dataset.csv
 ```
 Mezcla el corpus etiquetado (columnas `texto, etiqueta`) con ejemplos sintéticos y aplica
 aumentación ruidosa (puntuación, emoticonos, leetspeak, letras repetidas, censura) a ambas clases.

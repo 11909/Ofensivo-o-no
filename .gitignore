@@ -5,3 +5,5 @@ __pycache__/
 # HTML descargado de sitios de terceros
 recoleccion/html_crudo/
 *.bak
+# Páginas de redes sociales guardadas desde el navegador
+recoleccion/html_redes/
