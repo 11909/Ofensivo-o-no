@@ -10,6 +10,7 @@ recoleccion/
   canales_mx.txt           # canales a recolectar (noticieros, deportes, etc.)
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
+  x_tweets.py              # extrae tweets de páginas de X guardadas y propone términos al léxico
 datos/
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
@@ -100,7 +101,45 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   `--min-confianza`; deja respaldo `lexico_mx.csv.bak`. La nota dice solo `web (n fuentes)`:
   no se copian definiciones de terceros al repo. No subas el HTML ni los CSV extraídos.
 
-## 3. Construir el dataset final
+## 3. Tweets de X (páginas guardadas desde el navegador)
+
+`x_tweets.py` **no hace peticiones a X** (sus términos prohíben el scraping automatizado):
+procesa páginas que guardas tú. Sirve para dos cosas: sumar tweets mexicanos al corpus y
+**hacer crecer el léxico** con groserías que todavía no tiene.
+
+1. En X (con tu sesión) busca algo como `pinche lang:es`, `"no mames" lang:es` o abre las
+   respuestas a un noticiero, haz scroll y guarda con Ctrl+S → "Página web, solo HTML" en
+   `recoleccion/html_x/`. X solo deja en la página los tweets cercanos a la pantalla: guarda
+   varias veces mientras bajas; los duplicados se eliminan solos.
+2. Ciclo de trabajo:
+   ```bash
+   cd recoleccion
+   python x_tweets.py extraer  --lexico lexico_mx.csv     # html_x/ -> tweets_x.csv
+   # etiqueta la columna `etiqueta` de tweets_x.csv (1 ofensivo, 0 no ofensivo)
+   python x_tweets.py proponer --lexico lexico_mx.csv     # -> lexico_candidatos_x.csv
+   # marca "si"/"no" en `aprobar` (corrige `categoria` si hace falta)
+   python diccionarios_web.py fusionar --candidatos lexico_candidatos_x.csv --lexico lexico_mx.csv
+   python x_tweets.py extraer  --lexico lexico_mx.csv     # re-prefiltra con el léxico nuevo
+   ```
+   Con los términos nuevos, guarda más páginas buscándolos en X (`mamerto lang:es`) y repite.
+
+- **extraer**: toma cada `<article data-testid="tweet">` (y los tweets citados), rearma el texto
+  con emojis (X los pinta como `<img alt>`) y conserva puntuación y emoticonos. Filtra
+  `lang="es"` (desactívalo con `--todos-idiomas`) y textos de menos de `--min-palabras`.
+  Reconstruye `tweets_x.csv` desde **todos** los HTML cada vez, pero **conserva tus etiquetas**
+  (por `id`), así que al crecer el léxico se actualiza la `sugerencia` sin perder trabajo.
+  Columnas: `id, texto, fuente, fecha, sugerencia, terminos_lexico, etiqueta`
+  (compatible con `construir_dataset.py --corpus`).
+- **proponer**: compara palabras y bigramas de los tweets etiquetados como 1 contra los
+  etiquetados como 0 (log-odds suavizado) y propone los que no están en el léxico, con un
+  tweet de `ejemplo`. Propone `ofensivo` si nunca aparecen en tweets no ofensivos y `contexto`
+  si sí. Con menos de `--min-etiquetados` (30) tweets etiquetados como 1 usa la `sugerencia` del
+  prefiltro, que es menos fiable. Si vuelves a proponer, conserva tus marcas de `aprobar`.
+- **Privacidad**: no se guarda usuario, nombre ni ID del tweet; el `id` es un hash del texto y
+  las menciones y enlaces se reemplazan por `@usuario` y `<URL>`. `html_x/` y los CSV están en
+  `.gitignore`: no subas los tweets crudos.
+
+## 4. Construir el dataset final
 
 `--lexico` acepta `lexico_mx.csv` directamente: los términos `ofensivo` rellenan las plantillas
 ofensivas y los `neutro` se agregan a los ejemplos sintéticos no ofensivos. Los de `contexto`
