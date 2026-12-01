@@ -6,3 +6,5 @@ __pycache__/
 recoleccion/html_crudo/
 recoleccion/html_redes/
 *.bak
+# Páginas de redes sociales guardadas desde el navegador
+recoleccion/html_redes/

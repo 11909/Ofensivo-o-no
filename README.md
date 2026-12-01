@@ -101,47 +101,57 @@ python diccionarios_web.py extraer --lexico lexico_mx.csv --fusionar --min-fuent
   `--min-confianza`; deja respaldo `lexico_mx.csv.bak`. La nota dice solo `web (n fuentes)`:
   no se copian definiciones de terceros al repo. No subas el HTML ni los CSV extraídos.
 
-## 3. Extraer groserías de HTML crudo de redes sociales
+## 3. X, Reddit y Facebook (páginas guardadas desde el navegador)
 
-`redes_html.py` toma HTML guardado de **X/Twitter, Facebook, Instagram, TikTok, Reddit,
-YouTube o Threads** (cualquier otro sitio pasa por un extractor genérico), saca cada
-publicación/comentario, lo anonimiza y lo prefiltra con el léxico. Además busca **términos
-nuevos** con patrones de insulto ("eres un X", "no seas X", "pedazo de X", "pinche X",
-"X de mierda") para proponerlos al léxico.
+`redes_sociales.py` **no hace peticiones a ninguna red**: procesa páginas que guardas tú.
+Las tres redes prohíben el scraping automatizado, la API de Reddit requiere aprobación manual
+desde noviembre de 2025 y la de Facebook solo da comentarios de páginas que administras.
+Sirve para dos cosas: sumar comentarios mexicanos al corpus y **hacer crecer el léxico** con
+groserías que todavía no tiene.
 
-Las redes cargan los comentarios con JavaScript, así que guarda la página **ya desplegada**:
-`Ctrl+S` → "Página web completa", o `F12` → clic derecho en `<html>` → Copiar → "Copiar outerHTML"
-y pégalo en un `.html`. Si guardaste "solo HTML" y el DOM viene vacío, el script intenta sacar
-los textos del JSON embebido en `<script>`.
+1. Abre la página con tu sesión y guárdala con Ctrl+S → "Página web, solo HTML" en
+   `recoleccion/html_redes/` (puedes usar subcarpetas). **La red se detecta sola.**
+   - **X**: busca algo como `pinche lang:es` o `"no mames" lang:es`, o abre las respuestas a un
+     noticiero.
+   - **Reddit**: abre el hilo (r/mexico, r/mexicocity, fútbol, política), de preferencia en
+     `old.reddit.com`, que da un HTML más limpio, y despliega "load more comments".
+   - **Facebook**: abre la publicación (p. ej. de un noticiero), cambia el orden a "Todos los
+     comentarios" y despliega las respuestas y los "Ver más".
 
-```bash
-cd recoleccion
-python redes_html.py --lexico lexico_mx.csv                    # todo lo que haya en html_redes/
-python redes_html.py hilo1.html hilo2.html --lexico lexico_mx.csv
-python redes_html.py - --lexico lexico_mx.csv < pegado.html    # desde stdin
-python redes_html.py --lexico lexico_mx.csv --solo-groserias   # descarta textos limpios
-```
+   Estas redes solo dejan en la página lo cercano a la pantalla: guarda varias veces mientras
+   bajas; los duplicados se eliminan solos.
+2. Ciclo de trabajo:
+   ```bash
+   cd recoleccion
+   python redes_sociales.py extraer  --lexico lexico_mx.csv   # html_redes/ -> comentarios_redes.csv
+   # etiqueta la columna `etiqueta` (1 ofensivo, 0 no ofensivo)
+   python redes_sociales.py proponer --lexico lexico_mx.csv   # -> lexico_candidatos_redes.csv
+   # marca "si"/"no" en `aprobar` (corrige `categoria` si hace falta)
+   python diccionarios_web.py fusionar --candidatos lexico_candidatos_redes.csv --lexico lexico_mx.csv
+   python redes_sociales.py extraer  --lexico lexico_mx.csv   # re-prefiltra con el léxico nuevo
+   ```
+   Con los términos nuevos, busca más páginas que los usen y repite.
 
-- `frases_redes.csv` (`id, texto, plataforma, fuente, sugerencia, terminos_lexico,
-  terminos_nuevos, etiqueta`) **se acumula**: cada corrida agrega solo textos nuevos y conserva
-  las etiquetas que ya pusiste. Llena `etiqueta` (1/0) y pásalo como `--corpus` a
-  `construir_dataset.py`; las filas sin etiquetar se omiten.
-- `sugerencia`: `candidato_ofensivo`, `revisar` (grosería de contexto, insulto directo o
-  término nuevo) o `candidato_no_ofensivo`. Sirve para priorizar, no es la etiqueta.
-- `lexico_candidatos_redes.csv` tiene el mismo formato que `lexico_candidatos.csv` (más
-  `n_textos` y un `ejemplo`). Se recalcula con todo el CSV acumulado; agrupa plurales y
-  femeninos (rateros/ratera → ratero) y descarta lo que ya está en el léxico. Los patrones
-  fuertes ("eres un X", "no seas X", "pedazo de X") proponen `ofensivo`; los débiles
-  ("pinche X", "X de mierda", donde X suele ser el blanco: "pinche gobierno") proponen
-  `revisar`. Marca `aprobar` y fusiona igual que con los diccionarios:
-  ```bash
-  python diccionarios_web.py fusionar --candidatos lexico_candidatos_redes.csv --lexico lexico_mx.csv
-  ```
-  Con `wordfreq` instalado, las palabras muy comunes bajan de confianza.
-- Privacidad: los nombres de usuario van en enlaces y se excluyen; menciones, URLs, correos y
-  teléfonos se reemplazan por `@usuario`, `<URL>`, `<EMAIL>`, `<TEL>`. La `fuente` es el sitio
-  más un hash de la publicación (la URL puede traer el usuario). `html_redes/` y los CSV están
-  en `.gitignore`.
+- **extraer**: lee publicaciones, comentarios y respuestas, y conserva los emojis, la puntuación
+  y los emoticonos.
+  - **X**: `<article data-testid="tweet">`, incluidos los tweets citados.
+  - **Reddit**: `div.thing.comment` en old.reddit, `<shreddit-comment>` en el Reddit nuevo. Descarta `[deleted]`.
+  - **Facebook**: `role="article"` de comentarios y sus `dir="auto"`, sin nombres de autor ni botones.
+    Sus clases CSS cambian seguido, así que si una página da 0 textos el script lo avisa.
+
+  Reconstruye el CSV desde **todos** los HTML cada vez, pero **conserva tus etiquetas** (por `id`),
+  así que al crecer el léxico se actualiza la `sugerencia` sin perder trabajo. Columnas:
+  `id, texto, fuente, tipo, fecha, sugerencia, terminos_lexico, etiqueta`
+  (compatible con `construir_dataset.py --corpus`).
+- **proponer**: compara palabras y bigramas de los textos etiquetados como 1 contra los
+  etiquetados como 0 (log-odds suavizado) y propone los que no están en el léxico, con un texto
+  de `ejemplo`. Propone `ofensivo` si nunca aparecen en textos no ofensivos y `contexto` si sí.
+  Con menos de `--min-etiquetados` (30) textos etiquetados como 1 usa la `sugerencia` del
+  prefiltro, que es menos fiable. Funciona también con `comentarios_crudos.csv` de YouTube
+  (`--comentarios comentarios_crudos.csv`). Al volver a proponer conserva tus marcas de `aprobar`.
+- **Privacidad**: no se guarda usuario, nombre ni ID original; el `id` es un hash del texto y
+  las menciones (`@`, `u/`) y enlaces se reemplazan por `@usuario` y `<URL>`. `html_redes/` y
+  los CSV están en `.gitignore`: no subas los textos crudos.
 
 ## 4. Construir el dataset final
 
