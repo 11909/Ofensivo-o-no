@@ -13,6 +13,7 @@ recoleccion/
   redes_sociales.py        # extrae textos de páginas guardadas de X, Reddit y Facebook
                            # y propone términos nuevos para el léxico
 datos/
+  unir_corpus.py           # junta todos los corpus etiquetados (propios y externos) en uno
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
 
@@ -154,7 +155,26 @@ groserías que todavía no tiene.
   las menciones (`@`, `u/`) y enlaces se reemplazan por `@usuario` y `<URL>`. `html_redes/` y
   los CSV están en `.gitignore`: no subas los textos crudos.
 
-## 4. Construir el dataset final
+## 4. Unir los corpus etiquetados
+
+`unir_corpus.py` junta en un solo `etiquetados.csv` (`texto, etiqueta, origen`) los CSV del repo
+y corpus externos (OffendES, MEX-A3T…) en `.csv`, `.tsv`, `.json` o `.jsonl`.
+
+```bash
+cd datos
+python unir_corpus.py ../recoleccion/comentarios_crudos.csv ../recoleccion/comentarios_redes.csv \
+       ../recoleccion/frases_diccionarios.csv offendes_train.tsv --salida etiquetados.csv
+```
+
+- Detecta solas las columnas de texto y etiqueta (`texto/text/comment/tweet…`,
+  `etiqueta/label/class…`). Si no, indícalas: `"archivo.tsv::col_texto::col_etiqueta::origen"`.
+- Entiende `1/0`, `si/no`, `offensive/non-offensive`, OffendES (`OFP`, `OFG` → 1; `NO`, `NOM` → 0)
+  y MEX-A3T. Las filas **sin etiquetar se saltan** y las etiquetas que no reconoce se reportan.
+- Quita duplicados ignorando mayúsculas, acentos y espacios. Si un texto aparece con etiquetas
+  distintas lo descarta (`--conflictos primera` para quedarte con la primera).
+- Imprime una tabla por archivo: cuántas filas ofensivas, no ofensivas, sin etiqueta y duplicadas.
+
+## 5. Construir el dataset final
 
 `--lexico` acepta `lexico_mx.csv` directamente: los términos `ofensivo` rellenan las plantillas
 ofensivas y los `neutro` se agregan a los ejemplos sintéticos no ofensivos. Los de `contexto`
@@ -165,5 +185,7 @@ con un insulto por línea.
 cd datos
 python construir_dataset.py --lexico ../recoleccion/lexico_mx.csv --corpus etiquetados.csv --salida dataset.csv
 ```
-Mezcla el corpus etiquetado (columnas `texto, etiqueta`) con ejemplos sintéticos y aplica
-aumentación ruidosa (puntuación, emoticonos, leetspeak, letras repetidas, censura) a ambas clases.
+Mezcla el corpus etiquetado con ejemplos sintéticos y aplica aumentación ruidosa (puntuación,
+emoticonos, leetspeak, letras repetidas, censura) a ambas clases. `--corpus` acepta varios
+archivos y salta las filas sin etiqueta `0`/`1`; conserva la columna `origen` y al final dice
+cuántas filas son reales y cuántas sintéticas.

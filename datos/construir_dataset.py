@@ -9,7 +9,8 @@ Arma un dataset binario (1 = ofensivo, 0 = no ofensivo) en español a partir de:
 
 Uso:
     python construir_dataset.py --lexico lexico.txt --salida dataset.csv
-    python construir_dataset.py --lexico lexico.txt --corpus mexa3t.csv --salida dataset.csv
+    python construir_dataset.py --lexico lexico.txt --corpus etiquetados.csv --salida dataset.csv
+    python construir_dataset.py --lexico lexico.txt --corpus a.csv b.csv --salida dataset.csv
 
 El archivo de léxico es un .txt con una palabra/expresión ofensiva por línea.
 """
@@ -170,13 +171,24 @@ def cargar_lexico(ruta):
         return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")], []
 
 
-def cargar_corpus(ruta, col_texto, col_etiqueta):
+def cargar_corpus(rutas, col_texto, col_etiqueta):
+    """Lee uno o varios CSV etiquetados. Salta filas sin etiqueta o con etiqueta
+    distinta de 0/1 (los CSV de recolección traen muchas sin etiquetar).
+    Si el CSV trae columna `origen` (salida de unir_corpus.py) se conserva."""
     filas = []
-    if not ruta:
-        return filas
-    with open(ruta, encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            filas.append((r[col_texto].strip(), int(r[col_etiqueta]), "corpus_real"))
+    for ruta in rutas or []:
+        n_ok = n_saltadas = 0
+        with open(ruta, encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                texto = (r.get(col_texto) or "").strip()
+                et = (r.get(col_etiqueta) or "").strip()
+                if not texto or et not in ("0", "1"):
+                    n_saltadas += 1
+                    continue
+                origen = (r.get("origen") or "").strip() or "corpus_real"
+                filas.append((texto, int(et), origen))
+                n_ok += 1
+        print(f"{ruta}: {n_ok} filas etiquetadas ({n_saltadas} sin etiqueta válida, saltadas)")
     return filas
 
 
@@ -203,7 +215,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lexico", help="lexico_mx.csv (ofensivo -> insultos, neutro -> clase 0) "
                                      "o un .txt con un insulto por línea")
-    ap.add_argument("--corpus", help="CSV etiquetado real (opcional)")
+    ap.add_argument("--corpus", nargs="+", default=[],
+                    help="uno o varios CSV etiquetados (p. ej. etiquetados.csv de unir_corpus.py)")
     ap.add_argument("--col-texto", default="texto")
     ap.add_argument("--col-etiqueta", default="etiqueta")
     ap.add_argument("--n", type=int, default=2000, help="ejemplos sintéticos por clase")
@@ -218,11 +231,13 @@ def main():
     filas += generar(insultos, a.n, a.p_aumento, sorted(set(neutros)))
     filas += [(t, 0, "solo_simbolos") for t in entradas_solo_simbolos(a.n_simbolos)]
 
-    # quitar duplicados exactos
+    # quitar duplicados (ignorando mayúsculas, acentos y espacios); el corpus real va
+    # primero, así que ante un choque con un sintético se queda la etiqueta real
     vistos, unicas = set(), []
     for f in filas:
-        if f[0] not in vistos:
-            vistos.add(f[0])
+        clave = " ".join(quitar_acentos(f[0].lower()).split())
+        if clave not in vistos:
+            vistos.add(clave)
             unicas.append(f)
     random.shuffle(unicas)
 
@@ -233,6 +248,11 @@ def main():
 
     n1 = sum(1 for f in unicas if f[1] == 1)
     print(f"{len(unicas)} filas -> {a.salida}  (ofensivo={n1}, no ofensivo={len(unicas)-n1})")
+    reales = [f for f in unicas if not f[2].startswith(("sintetico", "solo_simbolos"))]
+    if reales:
+        r1 = sum(1 for f in reales if f[1] == 1)
+        print(f"  reales: {len(reales)} (ofensivo={r1}, no ofensivo={len(reales)-r1}); "
+              f"sintéticos: {len(unicas)-len(reales)}")
 
 
 if __name__ == "__main__":
