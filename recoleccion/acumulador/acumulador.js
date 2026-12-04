@@ -476,12 +476,18 @@
     while (recorrido.hechas < recorrido.max) {
       recorrido.enPerfil = true;
       // 1. Buscar en el perfil la siguiente publicación sin visitar
-      var sig = null, intentos = 0;
-      while (!(sig = siguientePublicacion(cuenta)) && intentos < 12) {
-        window.scrollBy(0, window.innerHeight * azar(0.7, 1.0));
-        intentos++;
-        estadoRecorrido("Buscando publicaciones en el perfil…");
-        await pausa(azar(1500, 3000));
+      // Si X regresa al inicio del timeline, hay que bajar más allá de las ya hechas: se
+      // sigue mientras aparezcan publicaciones nuevas y se para tras 8 scrolls sin novedad.
+      var sig = null, sinNuevas = 0, conocidas = new Set();
+      while (!(sig = siguientePublicacion(cuenta)) && sinNuevas < 8) {
+        var antes = conocidas.size;
+        document.querySelectorAll("article[data-testid='tweet'] a[href*='/status/'] time")
+          .forEach(function (t) { conocidas.add(t.closest("a").getAttribute("href")); });
+        sinNuevas = conocidas.size > antes ? 0 : sinNuevas + 1;
+        window.scrollBy(0, window.innerHeight * azar(0.8, 1.2));
+        estadoRecorrido("Buscando la siguiente publicación en el perfil (" +
+          recorrido.visitados.size + " ya hechas)…");
+        await pausa(azar(1200, 2500));
       }
       if (!sig) { estadoRecorrido("No hay más publicaciones nuevas en el perfil."); break; }
 
