@@ -45,10 +45,16 @@ URL el contenido de <code>bookmarklet.txt</code>.</p>
      sin preguntar.</li>
  <li>Corre <code>python redes_sociales.py extraer --lexico lexico_mx.csv</code>.</li>
 </ol>
+<p><b>3. Recorrer perfil (solo X).</b> En el perfil de una cuenta (p. ej. x.com/AccionNacional) elige
+cuántas publicaciones (<code>máx.</code>) y pulsa <b>Recorrer perfil</b>: abre cada publicación, baja por las
+respuestas, descarga un archivo por publicación y regresa, con pausas al azar. Deja la pestaña visible
+(si se oculta, se pausa). Chrome preguntará si permites descargar varios archivos: elige Permitir.
+<b>Detener</b> lo para; al volver a pulsarlo continúa donde se quedó. ⚠️ Es navegación automatizada:
+va contra los términos de X y puede costarte la cuenta; usa una cuenta secundaria y corridas cortas.</p>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde
 lo no descargado.</p>
-<p>El acumulador no hace scroll, peticiones ni navega: solo copia texto y fecha de lo que ya
-está en tu pantalla, sin nombres de usuario.</p>
+<p>Fuera de "Recorrer perfil", el acumulador no hace scroll, peticiones ni navega: solo copia
+texto y fecha de lo que ya está en tu pantalla, sin nombres de usuario.</p>
 </body></html>
 """
     (AQUI / "instalar_acumulador.html").write_text(pagina, encoding="utf-8")

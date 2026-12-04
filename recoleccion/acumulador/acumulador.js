@@ -2,7 +2,8 @@
  * acumulador.js — bookmarklet para juntar en UN solo HTML los tweets / comentarios que van
  * apareciendo mientras TÚ haces scroll en X, Reddit o Facebook.
  *
- * - No navega, no hace scroll ni peticiones: solo copia lo que ya está en tu pantalla.
+ * - Normalmente no navega, no hace scroll ni peticiones: solo copia lo que ya está en tu
+ *   pantalla. La excepción es "Recorrer perfil" (solo X), que sí navega y hace scroll solo.
  * - Guarda una versión mínima de cada texto (fecha + texto); no guarda nombres de usuario.
  * - El archivo descargado lo lee igual `redes_sociales.py extraer` (ponlo en html_redes/).
  *
@@ -304,14 +305,16 @@
   }
 
   function escanear() {
-    try { LECTORES[RED](); } catch (e) { console.warn("Acumulador:", e); }
+    if (!(recorrido && recorrido.enPerfil)) {   // en el perfil, el recorrido no acumula
+      try { LECTORES[RED](); } catch (e) { console.warn("Acumulador:", e); }
+    }
     try { capturarMetadatos(); } catch (e) { console.warn("Acumulador:", e); }
     actualizar();
   }
 
   function descargar() {
     escanear();
-    if (!bloques.length) { avisar("Todavía no hay textos nuevos."); return; }
+    if (!bloques.length) { avisar("Todavía no hay textos nuevos."); return ""; }
     var meta = metaDelArchivo();
     var html = '<!DOCTYPE html>\n<html><head><meta charset="utf-8">' +
       '<meta property="og:site_name" content="' + RED + '">' +
@@ -327,13 +330,14 @@
     var a = document.createElement("a");
     a.href = url;
     a.download = nombre;
-    document.body.appendChild(a);
+    // Sin insertarlo en la página: así ningún manejador de clics del sitio lo intercepta
+    a.addEventListener("click", function (e) { e.stopPropagation(); });
     a.click();
-    a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
     var n = bloques.length;
     vaciar(true);   // listo para la siguiente publicación
     avisar("Descargado " + nombre + " (" + n + " textos). Acumulador vacío.");
+    return nombre;
   }
 
   /* Vacía sin preguntar. Lo ya visto no vuelve a entrar: lo que sigue en pantalla no se
@@ -349,17 +353,229 @@
   function cerrar() {
     if (bloques.length && !confirm("Se perderán " + bloques.length +
         " textos sin descargar. ¿Cerrar?")) return;
+    if (recorrido) recorrido.detener = true;
     clearInterval(intervalo);
     observador.disconnect();
     panel.remove();
     delete window.__acumulador;
   }
 
+
+  // ================================================================== RECORRER PERFIL (X)
+  /* Abre una por una las publicaciones del perfil, baja por sus respuestas hasta el final
+     (desplegando "Mostrar respuestas"), descarga un HTML por publicación y regresa al perfil.
+     Va con pausas al azar y un límite por corrida. Corre con TU sesión: X puede limitar o
+     suspender cuentas que navegan de forma automatizada. La pestaña debe quedar visible
+     (si se oculta, X deja de cargar respuestas y el recorrido se pausa solo). */
+  var recorrido = null;
+
+  function dormir(ms) {
+    return new Promise(function (ok) { setTimeout(ok, ms); });
+  }
+  function azar(min, max) { return min + Math.random() * (max - min); }
+
+  var VELOCIDAD = window.__acumuladorPrueba ? 0.02 : 1;   // solo para pruebas automáticas
+  async function pausa(ms) {           // pausa que respeta "Detener" y la pestaña oculta
+    var fin = Date.now() + ms * VELOCIDAD;
+    while (Date.now() < fin || document.hidden) {
+      if (recorrido.detener) throw new Error("detenido");
+      if (document.hidden) estadoRecorrido("En pausa: deja visible la pestaña de X.");
+      await dormir(500);
+    }
+  }
+
+  async function esperarQue(cond, ms) {
+    var fin = Date.now() + ms;
+    while (Date.now() < fin) {
+      if (recorrido.detener) throw new Error("detenido");
+      try { if (cond()) return true; } catch (e) { /* sigue esperando */ }
+      await dormir(400);
+    }
+    return false;
+  }
+
+  function claveVisitados(cuenta) { return "acumulador_visitados_" + cuenta.toLowerCase(); }
+  function leerVisitados(cuenta) {
+    try { return new Set(JSON.parse(localStorage.getItem(claveVisitados(cuenta)) || "[]")); }
+    catch (e) { return new Set(); }
+  }
+  function guardarVisitado(cuenta, id) {
+    recorrido.visitados.add(id);
+    try {
+      localStorage.setItem(claveVisitados(cuenta), JSON.stringify(Array.from(recorrido.visitados)));
+    } catch (e) { /* sin almacenamiento: solo se pierde poder reanudar */ }
+  }
+
+  /* Enlace (el de la hora) de la siguiente publicación propia del perfil sin visitar.
+     Se saltan los reposts de otras cuentas. */
+  function siguientePublicacion(cuenta) {
+    var re = new RegExp("^/" + cuenta + "/status/(\\d+)$", "i");
+    var arts = document.querySelectorAll('article[data-testid="tweet"]');
+    for (var i = 0; i < arts.length; i++) {
+      var t = arts[i].querySelector("a[href*='/status/'] time");
+      var a = t && t.closest("a");
+      var m = a && (a.getAttribute("href") || "").match(re);
+      if (m && !recorrido.visitados.has(m[1])) return { enlace: a, id: m[1] };
+    }
+    return null;
+  }
+
+  var RE_MAS_RESPUESTAS = /(mostrar|ver|show).{0,40}(respuesta|repl|spam)|(más|more) (respuestas|replies)/i;
+  function desplegarRespuestas() {     // "Mostrar respuestas", "Mostrar más respuestas", spam…
+    var n = 0;
+    document.querySelectorAll('main [role="button"], main button').forEach(function (b) {
+      var t = (b.textContent || "").trim();
+      if (t.length < 90 && RE_MAS_RESPUESTAS.test(t) && !b.__acumuladorClic) {
+        b.__acumuladorClic = true;
+        b.click();
+        n++;
+      }
+    });
+    return n;
+  }
+
+  function hayError() {               // "Algo salió mal. Intenta recargar." / límite de uso
+    var t = (document.querySelector("main") || document.body).innerText || "";
+    return /algo salió mal|something went wrong|rate limit|límite de/i.test(t) &&
+      !document.querySelector('article[data-testid="tweet"]');
+  }
+
+  async function bajarHastaElFinal() {
+    var sinNovedad = 0, pasos = 0, antes = vistos.size;
+    while (sinNovedad < 4 && pasos < recorrido.maxPasos) {
+      window.scrollBy(0, window.innerHeight * azar(0.6, 0.9));
+      pasos++;
+      await pausa(azar(1500, 3500));
+      var clics = desplegarRespuestas();
+      if (clics) await pausa(azar(2000, 4000));
+      escanear();
+      var abajo = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+      if (vistos.size === antes && abajo) sinNovedad++;   // un clic sin textos nuevos no cuenta
+      else sinNovedad = 0;
+      antes = vistos.size;
+      estadoRecorrido("Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max +
+        ": " + bloques.length + " textos");
+    }
+  }
+
+  async function recorrerPerfil() {
+    var cuenta = location.pathname.split("/").filter(Boolean)[0];
+    var perfil = "/" + cuenta;
+    recorrido.visitados = leerVisitados(cuenta);
+    recorrido.hechas = 0;
+    var errores = 0;
+    // Lo leído del timeline del perfil antes de empezar se descarta (y se olvida, para que
+    // cada tweet entre después en el archivo de su publicación); lo de otras páginas se descarga.
+    var soloPerfil = Object.keys(conteoPorPagina).every(function (k) { return k === pagina(); });
+    if (bloques.length && soloPerfil) {
+      bloques.forEach(function (h) { vistos.delete(h); });
+      vaciar(true);
+    } else if (bloques.length) {
+      descargar();
+    }
+    while (recorrido.hechas < recorrido.max) {
+      recorrido.enPerfil = true;
+      // 1. Buscar en el perfil la siguiente publicación sin visitar
+      var sig = null, intentos = 0;
+      while (!(sig = siguientePublicacion(cuenta)) && intentos < 12) {
+        window.scrollBy(0, window.innerHeight * azar(0.7, 1.0));
+        intentos++;
+        estadoRecorrido("Buscando publicaciones en el perfil…");
+        await pausa(azar(1500, 3000));
+      }
+      if (!sig) { estadoRecorrido("No hay más publicaciones nuevas en el perfil."); break; }
+
+      // 2. Abrirla (clic normal: X cambia de página sin recargar)
+      // X cambia la URL antes que el contenido: se espera a que el timeline desaparezca
+      var delPerfil = sig.enlace.closest("article");
+      sig.enlace.click();
+      var abrio = await esperarQue(function () {
+        return location.pathname.indexOf("/status/" + sig.id) >= 0 &&
+          !document.contains(delPerfil) &&
+          document.querySelector('article[data-testid="tweet"]');
+      }, 15000);
+      if (!abrio || hayError()) {
+        errores++;
+        if (errores >= 2) { estadoRecorrido("X muestra errores; me detengo. Reintenta más tarde."); break; }
+        estadoRecorrido("X no cargó la publicación; espero 3 minutos…");
+        history.back();
+        await pausa(180000);
+        continue;
+      }
+      errores = 0;
+      recorrido.enPerfil = false;
+      await pausa(azar(2500, 4500));
+
+      // 3. Bajar por las respuestas, descargar y marcar como visitada
+      window.scrollTo(0, 0);
+      escanear();
+      await bajarHastaElFinal();
+      var nombre = descargar();
+      guardarVisitado(cuenta, sig.id);
+      recorrido.hechas++;
+      estadoRecorrido("Listas " + recorrido.hechas + "/" + recorrido.max +
+        (nombre ? " · último: " + nombre : " · sin textos"));
+
+      // 4. Regresar al perfil y descansar antes de la siguiente
+      recorrido.enPerfil = true;
+      var deLaPublicacion = document.querySelector('article[data-testid="tweet"]');
+      history.back();
+      await esperarQue(function () {
+        if (deLaPublicacion && document.contains(deLaPublicacion)) return false;
+        return location.pathname.replace(/\/$/, "").toLowerCase() === perfil.toLowerCase() &&
+          document.querySelector('article[data-testid="tweet"]');
+      }, 15000);
+      if (recorrido.hechas < recorrido.max) await pausa(azar(recorrido.pausaMin, recorrido.pausaMax));
+    }
+    if (recorrido.hechas >= recorrido.max) {
+      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones. Vuelve a darle para seguir.");
+    }
+  }
+
+  // ---- controles del recorrido en el panel (solo en el perfil de una cuenta de X)
+  var filaRecorrido = document.createElement("div");
+  filaRecorrido.style.cssText = "margin-top:8px;padding-top:8px;border-top:1px solid #333";
+  var lineaRecorrido = document.createElement("div");
+  lineaRecorrido.style.cssText = "font-size:11px;margin-top:6px;color:#ffd866;word-break:break-all";
+  function estadoRecorrido(t) { lineaRecorrido.textContent = t; }
+  var entradaMax = document.createElement("input");
+  entradaMax.type = "number"; entradaMax.min = "1"; entradaMax.value = "20";
+  entradaMax.title = "Publicaciones por corrida";
+  entradaMax.style.cssText = "width:46px;margin:0 6px;font:inherit;border-radius:4px;border:0;padding:2px";
+  var botonRecorrer = boton("Recorrer perfil", function () {
+    if (recorrido) { recorrido.detener = true; estadoRecorrido("Deteniendo…"); return; }
+    var partes = location.pathname.split("/").filter(Boolean);
+    var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
+    if (RED !== "X" || partes.length !== 1 || reservadas.test(partes[0])) {
+      estadoRecorrido("Abre el perfil de la cuenta (p. ej. x.com/AccionNacional) y vuelve a darle.");
+      return;
+    }
+    recorrido = { detener: false, max: Math.max(1, parseInt(entradaMax.value, 10) || 20),
+                  maxPasos: 80, pausaMin: 8000, pausaMax: 20000 };
+    botonRecorrer.textContent = "Detener";
+    botonRecorrer.style.background = "#e5484d";
+    recorrerPerfil().catch(function (e) {
+      estadoRecorrido(e.message === "detenido" ? "Detenido. Lo descargado se conserva; " +
+        "al reanudar se saltan las publicaciones ya hechas." : "Error: " + e.message);
+      if (e.message === "detenido" && bloques.length) descargar();
+    }).then(function () {
+      recorrido = null;
+      botonRecorrer.textContent = "Recorrer perfil";
+      botonRecorrer.style.background = "#1d9bf0";
+    });
+  });
+  if (RED === "X") {
+    filaRecorrido.appendChild(botonRecorrer);
+    filaRecorrido.appendChild(document.createTextNode("máx."));
+    filaRecorrido.appendChild(entradaMax);
+    filaRecorrido.appendChild(lineaRecorrido);
+  }
+
   var botones = document.createElement("div");
   botones.appendChild(boton("Descargar", descargar));
   botones.appendChild(boton("Vaciar", function () { vaciar(); }));
   botones.appendChild(boton("Cerrar", cerrar));
-  [titulo, contador, estado, ayuda, botones].forEach(function (e) { panel.appendChild(e); });
+  [titulo, contador, estado, ayuda, botones, filaRecorrido].forEach(function (e) { panel.appendChild(e); });
   document.body.appendChild(panel);
 
   // Escanea cuando cambia la página (scroll, "ver más") y, por si acaso, cada segundo.
