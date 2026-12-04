@@ -10,8 +10,7 @@ recoleccion/
   canales_mx.txt           # canales a recolectar (noticieros, deportes, etc.)
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
-  redes_sociales.py        # extrae textos de páginas guardadas de X, Reddit y Facebook
-                           # y propone términos nuevos para el léxico
+  redes_html.py            # extrae comentarios de HTML crudo de redes sociales + términos nuevos
 datos/
   unir_corpus.py           # junta todos los corpus etiquetados (propios y externos) en uno
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
@@ -184,6 +183,7 @@ con un insulto por línea.
 ```bash
 cd datos
 python construir_dataset.py --lexico ../recoleccion/lexico_mx.csv --corpus etiquetados.csv --salida dataset.csv
+# p. ej. --corpus ../recoleccion/frases_redes.csv (solo usa filas con etiqueta 0/1)
 ```
 Mezcla el corpus etiquetado con ejemplos sintéticos y aplica aumentación ruidosa (puntuación,
 emoticonos, leetspeak, letras repetidas, censura) a ambas clases. `--corpus` acepta varios
