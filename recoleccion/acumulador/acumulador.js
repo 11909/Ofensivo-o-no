@@ -51,7 +51,7 @@
       if (/\/user\/|\/profile\.php|\/people\//.test(href)) a.remove();
       else a.removeAttribute("href");
     });
-    c.querySelectorAll("*").forEach(function (e) {   // quita clases/estilos: menos peso
+    [c].concat(Array.from(c.querySelectorAll("*"))).forEach(function (e) {   // quita clases/estilos
       ["class", "style", "id", "tabindex", "data-ad-rendering-role"].forEach(function (at) {
         e.removeAttribute(at);
       });
