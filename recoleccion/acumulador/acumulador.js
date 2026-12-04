@@ -25,8 +25,26 @@
     return;
   }
 
-  var vistos = new Set();
+  var vistos = new Set();     // todo lo ya visto, aunque ya se haya descargado o vaciado
   var bloques = [];
+  var conteoPorPagina = {};    // cuántos bloques salieron de cada página (para el nombre)
+  var metaPorPagina = {};      // cuenta y título de cada página visitada
+
+  /* X, Reddit y Facebook cambian de publicación sin recargar: la "página" es la URL actual. */
+  function pagina() {
+    return location.origin + location.pathname + location.search;
+  }
+
+  /* En Facebook la publicación se abre en un diálogo encima del feed: si hay uno con
+     comentarios o con el texto de la publicación, se lee solo ese. */
+  function raizFacebook() {
+    var dialogos = document.querySelectorAll('[role="dialog"]');
+    for (var i = dialogos.length - 1; i >= 0; i--) {
+      if (dialogos[i].querySelector('[role="article"], div[data-ad-preview="message"], ' +
+          'div[data-ad-comet-preview="message"]')) return dialogos[i];
+    }
+    return document;
+  }
 
   // ------------------------------------------------------------------ utilidades
   function esc(s) {
@@ -68,6 +86,8 @@
     if (!html || vistos.has(html)) return;
     vistos.add(html);
     bloques.push(html);
+    var k = pagina();
+    conteoPorPagina[k] = (conteoPorPagina[k] || 0) + 1;
   }
 
   // ------------------------------------------------------------------ lectores
@@ -126,14 +146,15 @@
     },
 
     Facebook: function () {
-      document.querySelectorAll(
+      var raiz = raizFacebook();
+      raiz.querySelectorAll(
         'div[data-ad-preview="message"], div[data-ad-comet-preview="message"]'
       ).forEach(function (m) {
         agregar('<div data-ad-preview="message">' + copiaLimpia(m).replace(
           /^<div[^>]*>/, "<div>") + "</div>");
       });
       var reComentario = /coment|comment|respuesta|reply/i;
-      document.querySelectorAll('[role="article"]').forEach(function (art) {
+      raiz.querySelectorAll('[role="article"]').forEach(function (art) {
         if (!reComentario.test(art.getAttribute("aria-label") || "")) return;
         var partes = [];
         art.querySelectorAll('div[dir="auto"]').forEach(function (d) {
@@ -154,7 +175,6 @@
   /* Cuenta y título de la publicación, solo para nombrar el archivo descargado (el
      contenido sigue sin nombres de usuario). Se capturan en cuanto aparecen, porque X
      borra el tweet principal de la página al bajar. */
-  var meta = { cuenta: "", titulo: "" };
   var RUTAS_FB = /^(permalink\.php|story\.php|photo\.php|photo|watch|groups|reel|share|search|profile\.php|events|pages|marketplace|hashtag)$/i;
 
   function textoDe(el) {
@@ -178,6 +198,9 @@
             titulo = textoDe(art.querySelector('div[data-testid="tweetText"]'));
           }
         });
+        // Respaldo: X titula la pestaña 'Fulano en X: "texto del tweet" / X'
+        var m = document.title.match(/(?:\son|\sen)\s+X:\s*["“](.+)["”]\s*\/\s*X\s*$/);
+        if (!titulo && m) titulo = m[1];
       }
       return { cuenta: cuenta, titulo: titulo };
     },
@@ -201,22 +224,41 @@
       return { cuenta: sub2 ? "r-" + sub2 : "", titulo: "" };
     },
     Facebook: function () {
+      var raiz = raizFacebook();
       var seg = location.pathname.split("/").filter(Boolean)[0] || "";
       var cuenta = seg && !RUTAS_FB.test(seg) ? seg : "";
+      if (!cuenta && raiz !== document) {   // encabezado del diálogo: "Publicación de Noticiero"
+        var h = textoDe(raiz.querySelector('h2, [role="heading"]'));
+        var mh = h.match(/^(?:Publicación de|Post de)\s+(.+)$/i) || h.match(/^(.+?)['’]s post$/i);
+        if (mh) cuenta = mh[1];
+      }
       if (!cuenta) {   // "(3) Noticiero - Aumenta el precio… | Facebook" -> "Noticiero"
         var t = document.title.replace(/^\(\d+\+?\)\s*/, "").replace(/\s*\|\s*Facebook\s*$/i, "");
         if (t.indexOf(" - ") > 0) cuenta = t.split(" - ")[0];
       }
-      var msg = document.querySelector(
+      var msg = raiz.querySelector(
         'div[data-ad-preview="message"], div[data-ad-comet-preview="message"]');
       return { cuenta: cuenta, titulo: textoDe(msg) };
     },
   };
 
+  /* Se guarda por página: al pasar a otra publicación sin recargar, la anterior conserva
+     su nombre y la nueva empieza de cero. */
   function capturarMetadatos() {
+    var k = pagina();
+    var meta = metaPorPagina[k] || (metaPorPagina[k] = { cuenta: "", titulo: "" });
     var m = METADATOS[RED]();
     if (!meta.cuenta && m.cuenta) meta.cuenta = m.cuenta;
     if (!meta.titulo && m.titulo) meta.titulo = m.titulo;
+  }
+
+  /* El archivo se nombra con la página de donde salió la mayoría de los textos. */
+  function metaDelArchivo() {
+    var mejor = null;
+    Object.keys(conteoPorPagina).forEach(function (k) {
+      if (!mejor || conteoPorPagina[k] > conteoPorPagina[mejor]) mejor = k;
+    });
+    return (mejor && metaPorPagina[mejor]) || metaPorPagina[pagina()] || { cuenta: "", titulo: "" };
   }
 
   function paraArchivo(s, max) {   // letras y números; lo demás -> "_"
@@ -235,6 +277,14 @@
   titulo.textContent = "Acumulador · " + RED;
   var contador = document.createElement("div");
   contador.style.marginBottom = "8px";
+  var estado = document.createElement("div");
+  estado.style.cssText = "font-size:11px;margin-bottom:6px;color:#7ee787;word-break:break-all";
+  var temporizador = null;
+  function avisar(texto) {   // mensaje breve en el panel, sin ventanas de diálogo
+    estado.textContent = texto;
+    clearTimeout(temporizador);
+    temporizador = setTimeout(function () { estado.textContent = ""; }, 6000);
+  }
   var ayuda = document.createElement("div");
   ayuda.style.cssText = "opacity:.7;font-size:11px;margin-bottom:8px";
   ayuda.textContent = "Haz scroll y despliega respuestas; se guarda lo que aparece.";
@@ -261,7 +311,8 @@
 
   function descargar() {
     escanear();
-    if (!bloques.length) { alert("Acumulador: todavía no hay textos."); return; }
+    if (!bloques.length) { avisar("Todavía no hay textos nuevos."); return; }
+    var meta = metaDelArchivo();
     var html = '<!DOCTYPE html>\n<html><head><meta charset="utf-8">' +
       '<meta property="og:site_name" content="' + RED + '">' +
       "<title>" + esc([RED, meta.cuenta, meta.titulo].filter(Boolean).join(" · ")) +
@@ -280,13 +331,19 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    var n = bloques.length;
+    vaciar(true);   // listo para la siguiente publicación
+    avisar("Descargado " + nombre + " (" + n + " textos). Acumulador vacío.");
   }
 
-  function vaciar() {
-    if (!confirm("¿Vaciar los " + bloques.length + " textos acumulados?")) return;
+  /* Vacía sin preguntar. Lo ya visto no vuelve a entrar: lo que sigue en pantalla no se
+     repite en el siguiente archivo. */
+  function vaciar(silencioso) {
+    var n = bloques.length;
     bloques.length = 0;
-    vistos.clear();
+    conteoPorPagina = {};   // la cuenta y el título de cada página se conservan
     actualizar();
+    if (silencioso !== true) avisar("Vaciado (" + n + " textos).");
   }
 
   function cerrar() {
@@ -300,9 +357,9 @@
 
   var botones = document.createElement("div");
   botones.appendChild(boton("Descargar", descargar));
-  botones.appendChild(boton("Vaciar", vaciar));
+  botones.appendChild(boton("Vaciar", function () { vaciar(); }));
   botones.appendChild(boton("Cerrar", cerrar));
-  [titulo, contador, ayuda, botones].forEach(function (e) { panel.appendChild(e); });
+  [titulo, contador, estado, ayuda, botones].forEach(function (e) { panel.appendChild(e); });
   document.body.appendChild(panel);
 
   // Escanea cuando cambia la página (scroll, "ver más") y, por si acaso, cada segundo.

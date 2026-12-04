@@ -40,7 +40,9 @@ URL el contenido de <code>bookmarklet.txt</code>.</p>
  <li>Da clic en el marcador <b>Acumulador</b>: aparece un panel abajo a la derecha.</li>
  <li><b>Haz scroll tú</b> y despliega respuestas / "Ver más". El contador sube con cada texto nuevo.</li>
  <li>Clic en <b>Descargar</b>: baja un solo <code>.html</code> con todo. Guárdalo en
-     <code>recoleccion/html_redes/</code>.</li>
+     <code>recoleccion/html_redes/</code>. El acumulador se vacía solo: pasa a la siguiente
+     publicación y repite (lo ya descargado no se repite). <b>Vaciar</b> descarta lo acumulado
+     sin preguntar.</li>
  <li>Corre <code>python redes_sociales.py extraer --lexico lexico_mx.csv</code>.</li>
 </ol>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde

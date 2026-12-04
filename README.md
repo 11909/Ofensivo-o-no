@@ -127,7 +127,10 @@ groserías que todavía no tiene.
    marcador, **haz scroll tú** (y despliega respuestas), y al terminar pulsa **Descargar**: baja
    un solo `.html` con todo lo que apareció en pantalla, nombrado
    `red_cuenta_titulo_fecha.html` (p. ej. `x_@noticieroMX_Aprobarían_la_reforma_20261204-1141.html`;
-   en búsquedas de X: `x_busqueda_<consulta>_…`). Guárdalo en `html_redes/`. No navega ni
+   en búsquedas de X: `x_busqueda_<consulta>_…`). Guárdalo en `html_redes/`. **Descargar vacía
+   el acumulador solo**, así que puedes pasar a la siguiente publicación sin recargar y el
+   siguiente archivo tendrá su propio nombre y solo sus textos (lo ya descargado no se repite).
+   **Vaciar** descarta lo acumulado sin preguntar. No navega ni
    hace scroll ni peticiones; guarda solo texto y fecha, sin nombres de usuario. Si editas
    `acumulador.js`, regenera el instalador con `python acumulador/construir_bookmarklet.py`.
 2. Ciclo de trabajo:
