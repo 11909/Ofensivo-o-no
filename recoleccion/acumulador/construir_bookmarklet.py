@@ -1,0 +1,57 @@
+"""
+construir_bookmarklet.py
+Convierte acumulador.js en un bookmarklet y genera instalar_acumulador.html, una página
+local con el botón para arrastrar a la barra de marcadores.
+
+    python construir_bookmarklet.py          # -> instalar_acumulador.html y bookmarklet.txt
+"""
+import html
+import re
+import urllib.parse
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+
+
+def construir():
+    js = (AQUI / "acumulador.js").read_text(encoding="utf-8")
+    js = re.sub(r"^/\*.*?\*/\s*", "", js, flags=re.S)           # quita el encabezado
+    js = "\n".join(l.strip() for l in js.splitlines() if l.strip())
+    url = "javascript:" + urllib.parse.quote(js, safe="")
+    (AQUI / "bookmarklet.txt").write_text(url + "\n", encoding="utf-8")
+
+    pagina = f"""<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Instalar acumulador</title>
+<style>
+ body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }}
+ a.bm {{ display: inline-block; padding: 10px 16px; background: #1d9bf0; color: #fff;
+        border-radius: 8px; text-decoration: none; font-weight: 600; }}
+ code {{ background: #f2f2f2; padding: 1px 4px; border-radius: 4px; }}
+ li {{ margin-bottom: 6px; }}
+</style></head><body>
+<h1>Acumulador de comentarios</h1>
+<p><b>1.</b> Muestra la barra de marcadores (Ctrl+Shift+B) y <b>arrastra este botón</b> a ella:</p>
+<p><a class="bm" href="{html.escape(url, quote=True)}">Acumulador</a></p>
+<p>Si tu navegador no deja arrastrarlo: crea un marcador cualquiera, edítalo y pega en la
+URL el contenido de <code>bookmarklet.txt</code>.</p>
+<p><b>2.</b> Para usarlo:</p>
+<ol>
+ <li>Abre en X, Reddit o Facebook la búsqueda, hilo o publicación.</li>
+ <li>Da clic en el marcador <b>Acumulador</b>: aparece un panel abajo a la derecha.</li>
+ <li><b>Haz scroll tú</b> y despliega respuestas / "Ver más". El contador sube con cada texto nuevo.</li>
+ <li>Clic en <b>Descargar</b>: baja un solo <code>.html</code> con todo. Guárdalo en
+     <code>recoleccion/html_redes/</code>.</li>
+ <li>Corre <code>python redes_sociales.py extraer --lexico lexico_mx.csv</code>.</li>
+</ol>
+<p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde
+lo no descargado.</p>
+<p>El acumulador no hace scroll, peticiones ni navega: solo copia texto y fecha de lo que ya
+está en tu pantalla, sin nombres de usuario.</p>
+</body></html>
+"""
+    (AQUI / "instalar_acumulador.html").write_text(pagina, encoding="utf-8")
+    print(f"bookmarklet de {len(url):,} caracteres -> instalar_acumulador.html, bookmarklet.txt")
+
+
+if __name__ == "__main__":
+    construir()
