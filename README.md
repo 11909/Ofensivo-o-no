@@ -11,6 +11,7 @@ recoleccion/
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
   redes_html.py            # extrae comentarios de HTML crudo de redes sociales + términos nuevos
+  acumulador/              # bookmarklet: junta en un solo HTML lo que ves al hacer scroll
 datos/
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
@@ -120,6 +121,13 @@ groserías que todavía no tiene.
 
    Estas redes solo dejan en la página lo cercano a la pantalla: guarda varias veces mientras
    bajas; los duplicados se eliminan solos.
+
+   **Más rápido, con el acumulador:** abre `recoleccion/acumulador/instalar_acumulador.html` y
+   arrastra el botón a tu barra de marcadores. En la página de X, Reddit o Facebook da clic al
+   marcador, **haz scroll tú** (y despliega respuestas), y al terminar pulsa **Descargar**: baja
+   un solo `.html` con todo lo que apareció en pantalla. Guárdalo en `html_redes/`. No navega ni
+   hace scroll ni peticiones; guarda solo texto y fecha, sin nombres de usuario. Si editas
+   `acumulador.js`, regenera el instalador con `python acumulador/construir_bookmarklet.py`.
 2. Ciclo de trabajo:
    ```bash
    cd recoleccion
