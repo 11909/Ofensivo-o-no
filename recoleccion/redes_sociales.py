@@ -456,9 +456,10 @@ def main():
     p.add_argument("--dir", default="html_redes", help="carpeta (o archivo) con los .html")
     p.add_argument("--lexico", help="lexico_mx.csv para el prefiltro")
     p.add_argument("--salida", default="comentarios_redes.csv")
-    p.add_argument("--min-palabras", type=int, default=3,
-                   help="descarta textos más cortos; usa 1 para conservar insultos de una "
-                        "sola palabra (\"Rateros\", \"CHGTPM\")")
+    p.add_argument("--min-palabras", type=int, default=1,
+                   help="descarta textos con menos palabras (sin contar @usuario ni <URL>). "
+                        "Por defecto 1: se conservan insultos de una sola palabra "
+                        "(\"Rateros\", \"CHGTPM\") y los de puro emoji")
     p.add_argument("--todos-idiomas", dest="solo_es", action="store_false",
                    help="no filtrar por idioma (solo X marca el idioma; por defecto solo 'es')")
 
