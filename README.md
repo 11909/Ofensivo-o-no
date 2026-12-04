@@ -125,7 +125,9 @@ groserías que todavía no tiene.
    **Más rápido, con el acumulador:** abre `recoleccion/acumulador/instalar_acumulador.html` y
    arrastra el botón a tu barra de marcadores. En la página de X, Reddit o Facebook da clic al
    marcador, **haz scroll tú** (y despliega respuestas), y al terminar pulsa **Descargar**: baja
-   un solo `.html` con todo lo que apareció en pantalla. Guárdalo en `html_redes/`. No navega ni
+   un solo `.html` con todo lo que apareció en pantalla, nombrado
+   `red_cuenta_titulo_fecha.html` (p. ej. `x_@noticieroMX_Aprobarían_la_reforma_20261204-1141.html`;
+   en búsquedas de X: `x_busqueda_<consulta>_…`). Guárdalo en `html_redes/`. No navega ni
    hace scroll ni peticiones; guarda solo texto y fecha, sin nombres de usuario. Si editas
    `acumulador.js`, regenera el instalador con `python acumulador/construir_bookmarklet.py`.
 2. Ciclo de trabajo:

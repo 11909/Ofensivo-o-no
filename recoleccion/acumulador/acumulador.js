@@ -150,6 +150,80 @@
     },
   };
 
+  // ------------------------------------------------------------------ nombre del archivo
+  /* Cuenta y título de la publicación, solo para nombrar el archivo descargado (el
+     contenido sigue sin nombres de usuario). Se capturan en cuanto aparecen, porque X
+     borra el tweet principal de la página al bajar. */
+  var meta = { cuenta: "", titulo: "" };
+  var RUTAS_FB = /^(permalink\.php|story\.php|photo\.php|photo|watch|groups|reel|share|search|profile\.php|events|pages|marketplace|hashtag)$/i;
+
+  function textoDe(el) {
+    if (!el) return "";
+    var c = el.cloneNode(true);
+    c.querySelectorAll("img[alt]").forEach(function (i) { i.replaceWith(i.alt); });
+    return c.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  var METADATOS = {
+    X: function () {
+      var partes = location.pathname.split("/").filter(Boolean);
+      var q = new URLSearchParams(location.search).get("q");
+      if (partes[0] === "search" && q) return { cuenta: "busqueda", titulo: q };
+      var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
+      var cuenta = partes[0] && !reservadas.test(partes[0]) ? "@" + partes[0] : "";
+      var titulo = "";
+      if (partes[1] === "status" && partes[2]) {   // el tweet principal del hilo
+        document.querySelectorAll('article[data-testid="tweet"]').forEach(function (art) {
+          if (!titulo && art.querySelector('a[href*="/status/' + partes[2] + '"]')) {
+            titulo = textoDe(art.querySelector('div[data-testid="tweetText"]'));
+          }
+        });
+      }
+      return { cuenta: cuenta, titulo: titulo };
+    },
+    Reddit: function () {
+      var p = document.querySelector("shreddit-post");
+      if (p) {
+        var sub = p.getAttribute("subreddit-prefixed-name") || "";
+        var autor = p.getAttribute("author");
+        return { cuenta: [sub, autor ? "u-" + autor : ""].filter(Boolean).join("-"),
+                 titulo: p.getAttribute("post-title") || "" };
+      }
+      var l = document.querySelector("div.thing.link");
+      var sub2 = (location.pathname.match(/^\/r\/([^/]+)/) || [])[1];
+      if (l) {
+        var a = l.getAttribute("data-author");
+        var sr = l.getAttribute("data-subreddit") || sub2;
+        return { cuenta: [sr ? "r-" + sr : "",
+                          a ? "u-" + a : ""].filter(Boolean).join("-"),
+                 titulo: textoDe(l.querySelector("a.title")) };
+      }
+      return { cuenta: sub2 ? "r-" + sub2 : "", titulo: "" };
+    },
+    Facebook: function () {
+      var seg = location.pathname.split("/").filter(Boolean)[0] || "";
+      var cuenta = seg && !RUTAS_FB.test(seg) ? seg : "";
+      if (!cuenta) {   // "(3) Noticiero - Aumenta el precio… | Facebook" -> "Noticiero"
+        var t = document.title.replace(/^\(\d+\+?\)\s*/, "").replace(/\s*\|\s*Facebook\s*$/i, "");
+        if (t.indexOf(" - ") > 0) cuenta = t.split(" - ")[0];
+      }
+      var msg = document.querySelector(
+        'div[data-ad-preview="message"], div[data-ad-comet-preview="message"]');
+      return { cuenta: cuenta, titulo: textoDe(msg) };
+    },
+  };
+
+  function capturarMetadatos() {
+    var m = METADATOS[RED]();
+    if (!meta.cuenta && m.cuenta) meta.cuenta = m.cuenta;
+    if (!meta.titulo && m.titulo) meta.titulo = m.titulo;
+  }
+
+  function paraArchivo(s, max) {   // letras y números; lo demás -> "_"
+    s = String(s || "").replace(/[^\p{L}\p{N}@]+/gu, "_").replace(/^_+|_+$/g, "");
+    return s.length > max ? s.slice(0, max).replace(/_+$/, "") : s;
+  }
+
   // ------------------------------------------------------------------ panel
   var panel = document.createElement("div");
   panel.style.cssText =
@@ -181,6 +255,7 @@
 
   function escanear() {
     try { LECTORES[RED](); } catch (e) { console.warn("Acumulador:", e); }
+    try { capturarMetadatos(); } catch (e) { console.warn("Acumulador:", e); }
     actualizar();
   }
 
@@ -189,11 +264,14 @@
     if (!bloques.length) { alert("Acumulador: todavía no hay textos."); return; }
     var html = '<!DOCTYPE html>\n<html><head><meta charset="utf-8">' +
       '<meta property="og:site_name" content="' + RED + '">' +
-      "<title>acumulador " + RED + "</title></head><body>\n" +
+      "<title>" + esc([RED, meta.cuenta, meta.titulo].filter(Boolean).join(" · ")) +
+      "</title></head><body>\n" +
       bloques.join("\n") + "\n</body></html>\n";
     var d = new Date(), p = function (n) { return String(n).padStart(2, "0"); };
-    var nombre = RED.toLowerCase() + "_acumulado_" + d.getFullYear() + p(d.getMonth() + 1) +
-      p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + ".html";
+    // red_cuenta_titulo_fecha.html  (cuenta o título se omiten si no se encontraron)
+    var nombre = [RED.toLowerCase(), paraArchivo(meta.cuenta, 40), paraArchivo(meta.titulo, 60),
+      d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) +
+      p(d.getMinutes()) + p(d.getSeconds())].filter(Boolean).join("_") + ".html";
     var url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     var a = document.createElement("a");
     a.href = url;
