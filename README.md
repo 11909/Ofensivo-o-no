@@ -11,6 +11,7 @@ recoleccion/
   diccionarios_web.py      # descarga "diccionarios de groserías" web y extrae términos + frases
   fuentes_groserias.txt    # URLs de esos diccionarios
   redes_html.py            # extrae comentarios de HTML crudo de redes sociales + términos nuevos
+  acumulador/              # bookmarklet: junta en un solo HTML lo que ves al hacer scroll
 datos/
   construir_dataset.py     # genera datos sintéticos + aumentación ruidosa y junta corpus
 ```
@@ -120,6 +121,40 @@ groserías que todavía no tiene.
 
    Estas redes solo dejan en la página lo cercano a la pantalla: guarda varias veces mientras
    bajas; los duplicados se eliminan solos.
+
+   **Más rápido, con el acumulador:** abre `recoleccion/acumulador/instalar_acumulador.html` y
+   arrastra el botón a tu barra de marcadores. En la página de X, Reddit o Facebook da clic al
+   marcador, **haz scroll tú** (y despliega respuestas), y al terminar pulsa **Descargar**: baja
+   un solo `.html` con todo lo que apareció en pantalla, nombrado
+   `red_cuenta_titulo_fecha.html` (p. ej. `x_@noticieroMX_Aprobarían_la_reforma_20261204-1141.html`;
+   en búsquedas de X: `x_busqueda_<consulta>_…`). Guárdalo en `html_redes/`. **Descargar vacía
+   el acumulador solo**, así que puedes pasar a la siguiente publicación sin recargar y el
+   siguiente archivo tendrá su propio nombre y solo sus textos (lo ya descargado no se repite).
+   **Vaciar** descarta lo acumulado sin preguntar.
+
+   **Recorrer perfil (solo X):** abre el perfil de una cuenta (p. ej. `x.com/AccionNacional`),
+   activa el acumulador, elige cuántas publicaciones (`máx.`, 20 por defecto) y pulsa
+   **Recorrer perfil**. Abre una por una las publicaciones propias de la cuenta (salta reposts),
+   baja por sus respuestas hasta el final desplegando "Mostrar respuestas", descarga un `.html`
+   por publicación y regresa al perfil. Hace pausas al azar (2–4 s entre scrolls, 8–20 s entre
+   publicaciones). Si X muestra errores, espera 3 minutos y, si siguen, se detiene. Recuerda las
+   publicaciones ya hechas, así que al volver a pulsarlo continúa donde se quedó. **Detener**
+   lo para en cualquier momento y descarga lo que llevaba.
+   - La pestaña de X debe quedar **visible** (en su propia ventana, sin minimizar). Si la ocultas,
+     X deja de cargar respuestas y el recorrido se pausa solo hasta que vuelva a verse.
+   - **Avisos:** al terminar suenan tres notas que suben y la pestaña se marca con ✅. Si se
+     interrumpe por errores de X o se pausa porque la pestaña quedó oculta, suenan notas graves y
+     la pestaña se marca con ⚠️. Si al pulsar "Recorrer perfil" Chrome pregunta si x.com puede
+     mostrar notificaciones y eliges Permitir, también aparece una notificación de Windows que se
+     queda hasta que la cierres. Si lo detienes tú, no avisa.
+   - La primera vez, Chrome pregunta si el sitio puede **descargar varios archivos**: elige Permitir.
+   - ⚠️ Esto **sí es navegación automatizada**: va contra los términos de X y corre con tu
+     sesión, así que X puede limitar o suspender la cuenta. Usa una cuenta secundaria, corridas
+     cortas y no lo dejes corriendo todo el día.
+
+   Fuera de "Recorrer perfil", el acumulador no navega ni
+   hace scroll ni peticiones; guarda solo texto y fecha, sin nombres de usuario. Si editas
+   `acumulador.js`, regenera el instalador con `python acumulador/construir_bookmarklet.py`.
 2. Ciclo de trabajo:
    ```bash
    cd recoleccion
