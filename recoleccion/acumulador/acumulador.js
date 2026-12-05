@@ -32,8 +32,9 @@
   var metaPorPagina = {};      // cuenta y título de cada página visitada
 
   /* X, Reddit y Facebook cambian de publicación sin recargar: la "página" es la URL actual. */
+  var paginaForzada = null;    // el recorrido de Reddit lee publicaciones sin abrirlas
   function pagina() {
-    return location.origin + location.pathname + location.search;
+    return paginaForzada || location.origin + location.pathname + location.search;
   }
 
   /* En Facebook la publicación se abre en un diálogo encima del feed: si hay uno con
@@ -103,15 +104,16 @@
       });
     },
 
-    Reddit: function () {
+    Reddit: function (raiz) {   // raiz: la página actual o una publicación descargada
+      raiz = raiz || document;
       // Reddit nuevo
-      document.querySelectorAll("shreddit-post").forEach(function (p) {
+      raiz.querySelectorAll("shreddit-post").forEach(function (p) {
         var cuerpo = p.querySelector('div[slot="text-body"]');
         agregar('<shreddit-post post-title="' + esc(p.getAttribute("post-title") || "") +
           '" created-timestamp="' + esc(p.getAttribute("created-timestamp") || "") + '">' +
           (cuerpo ? copiaLimpia(cuerpo) : "") + "</shreddit-post>");
       });
-      document.querySelectorAll("shreddit-comment").forEach(function (c) {
+      raiz.querySelectorAll("shreddit-comment").forEach(function (c) {
         var cuerpo = null;
         c.querySelectorAll('div[slot="comment"]').forEach(function (d) {
           if (!cuerpo && d.closest("shreddit-comment") === c) cuerpo = d;
@@ -126,14 +128,14 @@
           copiaLimpia(cuerpo) + "</shreddit-comment>");
       });
       // old.reddit.com
-      document.querySelectorAll("div.thing.link").forEach(function (l) {
+      raiz.querySelectorAll("div.thing.link").forEach(function (l) {
         var titulo = l.querySelector("a.title");
         var md = l.querySelector("div.expando div.md");
         agregar('<div class="thing link"><a class="title">' +
           esc(titulo ? titulo.textContent : "") + "</a>" + tiempo(l) +
           (md ? '<div class="expando">' + copiaLimpia(md) + "</div>" : "") + "</div>");
       });
-      document.querySelectorAll("div.thing.comment").forEach(function (c) {
+      raiz.querySelectorAll("div.thing.comment").forEach(function (c) {
         var entry = null;
         for (var i = 0; i < c.children.length; i++) {
           if (c.children[i].classList.contains("entry")) { entry = c.children[i]; break; }
@@ -205,16 +207,18 @@
       }
       return { cuenta: cuenta, titulo: titulo };
     },
-    Reddit: function () {
-      var p = document.querySelector("shreddit-post");
+    Reddit: function (doc, ruta) {
+      doc = doc || document;
+      ruta = ruta || location.pathname;
+      var p = doc.querySelector("shreddit-post");
       if (p) {
         var sub = p.getAttribute("subreddit-prefixed-name") || "";
         var autor = p.getAttribute("author");
         return { cuenta: [sub, autor ? "u-" + autor : ""].filter(Boolean).join("-"),
                  titulo: p.getAttribute("post-title") || "" };
       }
-      var l = document.querySelector("div.thing.link");
-      var sub2 = (location.pathname.match(/^\/r\/([^/]+)/) || [])[1];
+      var l = doc.querySelector("div.thing.link");
+      var sub2 = (ruta.match(/^\/r\/([^/]+)/) || [])[1];
       if (l) {
         var a = l.getAttribute("data-author");
         var sr = l.getAttribute("data-subreddit") || sub2;
@@ -433,14 +437,17 @@
   var VELOCIDAD = window.__acumuladorPrueba ? 0.02 : 1;   // solo para pruebas automáticas
   async function pausa(ms) {           // pausa que respeta "Detener" y la pestaña oculta
     var fin = Date.now() + ms * VELOCIDAD;
-    while (Date.now() < fin || document.hidden) {
+    // En X hay que tener la pestaña visible. En old.reddit no: las publicaciones se leen
+    // por petición y siguen aunque la pestaña quede oculta (el navegador solo la hace más lenta).
+    var exigeVisible = RED === "X" || (RED === "Reddit" && !esOld);
+    while (Date.now() < fin || (document.hidden && exigeVisible)) {
       if (recorrido.detener) throw new Error("detenido");
-      if (document.hidden) {
-        estadoRecorrido("En pausa: deja visible la pestaña de X.");
+      if (document.hidden && exigeVisible) {
+        estadoRecorrido("En pausa: deja visible la pestaña de " + RED + ".");
         if (!recorrido.avisoOculta) {
           recorrido.avisoOculta = true;
           notificar("problema", "Acumulador en pausa",
-            "La pestaña de X quedó oculta y X deja de cargar respuestas. Déjala visible " +
+            "La pestaña de " + RED + " quedó oculta y deja de cargar contenido. Déjala visible " +
             "(p. ej. en media pantalla) y el recorrido sigue solo.");
         }
       } else {
@@ -614,7 +621,139 @@
     }
   }
 
-  // ---- controles del recorrido en el panel (solo en el perfil de una cuenta de X)
+  // ================================================================== RECORRER SUBREDDIT
+  /* En la portada de un subreddit (r/mexico, r/chile/new, …) toma una por una sus
+     publicaciones, descarga la página de cada una con tu sesión (una petición, como abrirla)
+     y guarda un HTML por publicación, sin salir de la página. Reddit recarga la página al
+     abrir una publicación y el acumulador se perdería: por eso no la abre, la lee.
+     En old.reddit.com cada publicación trae hasta 500 comentarios; en el Reddit nuevo solo
+     los primeros, así que conviene usar old.reddit.com. Las páginas siguientes del listado
+     se leen igual (old.reddit) o haciendo scroll (Reddit nuevo). */
+  var RE_SUBREDDIT = /^\/r\/([^/]+)\/?(?:(hot|new|top|rising|controversial)\/?)?$/i;
+  var esOld = /^old\.reddit\.com$/i.test(location.hostname);
+
+  function publicacionesDe(doc) {     // [{url, id}] de un listado, sin anuncios
+    var res = [];
+    if (esOld) {
+      doc.querySelectorAll("div.thing.link[data-permalink]").forEach(function (l) {
+        if (l.getAttribute("data-promoted") === "true") return;
+        res.push({ url: l.getAttribute("data-permalink"),
+                   id: l.getAttribute("data-fullname") || l.getAttribute("data-permalink") });
+      });
+    } else {
+      doc.querySelectorAll("shreddit-post[permalink]").forEach(function (p) {
+        if (p.hasAttribute("promoted") || p.closest("shreddit-ad-post")) return;
+        res.push({ url: p.getAttribute("permalink"),
+                   id: p.getAttribute("id") || p.getAttribute("permalink") });
+      });
+    }
+    return res;
+  }
+
+  async function descargarHTML(url) {
+    var r = await fetch(url, { credentials: "include" });
+    if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+    return new DOMParser().parseFromString(await r.text(), "text/html");
+  }
+
+  async function recorrerSubreddit() {
+    var sub = location.pathname.match(RE_SUBREDDIT)[1];
+    var clave = "reddit_r_" + sub;
+    recorrido.visitados = leerVisitados(clave);
+    recorrido.hechas = 0;
+    recorrido.enPerfil = true;               // el listado no se acumula
+    // Lo leído del listado antes de empezar (solo títulos) se descarta y se olvida, para que
+    // cada publicación entre completa en su archivo; lo juntado en otras páginas se descarga.
+    var soloListado = Object.keys(conteoPorPagina).every(function (k) { return k === pagina(); });
+    if (bloques.length && soloListado) {
+      bloques.forEach(function (h) { vistos.delete(h); });
+      vaciar(true);
+    } else if (bloques.length) {
+      descargar();
+    }
+    var cola = [], enCola = new Set(), siguienteListado = null, primera = true, errores = 0;
+
+    function encolar(lista) {
+      lista.forEach(function (p) {
+        if (!recorrido.visitados.has(p.id) && !enCola.has(p.id)) { enCola.add(p.id); cola.push(p); }
+      });
+    }
+
+    while (recorrido.hechas < recorrido.max) {
+      // 1. Conseguir la siguiente publicación sin visitar
+      if (!cola.length) {
+        if (primera) {
+          primera = false;
+          encolar(publicacionesDe(document));
+          var sig1 = document.querySelector("span.next-button a");
+          siguienteListado = sig1 && sig1.href;
+        } else if (esOld && siguienteListado) {
+          estadoRecorrido("Leyendo la siguiente página del listado…");
+          await pausa(azar(3000, 6000));
+          var docL = await descargarHTML(siguienteListado);
+          encolar(publicacionesDe(docL));
+          var sig2 = docL.querySelector("span.next-button a");
+          siguienteListado = sig2 && sig2.href;
+        } else if (!esOld) {               // Reddit nuevo: más publicaciones al hacer scroll
+          var sinNuevas = 0;
+          while (!cola.length && sinNuevas < 6) {
+            window.scrollTo(0, document.body.scrollHeight);
+            estadoRecorrido("Bajando en el subreddit para cargar más publicaciones…");
+            await pausa(azar(1500, 3000));
+            var antes = enCola.size;
+            encolar(publicacionesDe(document));
+            if (enCola.size === antes) sinNuevas++;
+          }
+        }
+        if (!cola.length) { estadoRecorrido("No hay más publicaciones nuevas en r/" + sub + "."); break; }
+      }
+      var pub = cola.shift();
+      var url = new URL(pub.url, location.origin);
+      if (esOld) url.searchParams.set("limit", "500");
+
+      // 2. Leer la publicación (sin abrirla)
+      estadoRecorrido("Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max + ": leyendo…");
+      var doc;
+      try {
+        doc = await descargarHTML(url.href);
+      } catch (e) {
+        if (e.message === "detenido") throw e;
+        errores++;
+        if (errores >= 2) {
+          estadoRecorrido("Reddit responde con errores (" + e.message + "); me detengo. " +
+            "Reintenta más tarde.");
+          recorrido.problema = true;
+          break;
+        }
+        estadoRecorrido("Reddit no respondió (" + e.message + "); espero 3 minutos…");
+        cola.unshift(pub);
+        await pausa(180000);
+        continue;
+      }
+      errores = 0;
+
+      // 3. Extraer, descargar el HTML y marcarla como visitada
+      paginaForzada = url.origin + url.pathname;
+      metaPorPagina[paginaForzada] = METADATOS.Reddit(doc, url.pathname);
+      LECTORES.Reddit(doc);
+      var n = bloques.length;
+      var nombre = descargar();
+      paginaForzada = null;
+      guardarVisitado(clave, pub.id);
+      recorrido.hechas++;
+      estadoRecorrido("Listas " + recorrido.hechas + "/" + recorrido.max +
+        (nombre ? " · " + n + " textos · " + nombre : " · sin textos") +
+        (!esOld && n < 15 ? " (en old.reddit.com salen más comentarios)" : ""));
+
+      // 4. Descansar antes de la siguiente
+      if (recorrido.hechas < recorrido.max) await pausa(azar(5000, 12000));
+    }
+    if (recorrido.hechas >= recorrido.max) {
+      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones. Vuelve a darle para seguir.");
+    }
+  }
+
+  // ---- controles del recorrido en el panel (perfil de X o subreddit)
   var filaRecorrido = document.createElement("div");
   filaRecorrido.style.cssText = "margin-top:8px;padding-top:8px;border-top:1px solid #333";
   var lineaRecorrido = document.createElement("div");
@@ -624,20 +763,29 @@
   entradaMax.type = "number"; entradaMax.min = "1"; entradaMax.value = "20";
   entradaMax.title = "Publicaciones por corrida";
   entradaMax.style.cssText = "width:46px;margin:0 6px;font:inherit;border-radius:4px;border:0;padding:2px";
-  var botonRecorrer = boton("Recorrer perfil", function () {
+  var TEXTO_RECORRER = RED === "Reddit" ? "Recorrer subreddit" : "Recorrer perfil";
+  var botonRecorrer = boton(TEXTO_RECORRER, function () {
     if (recorrido) { recorrido.detener = true; estadoRecorrido("Deteniendo…"); return; }
-    var partes = location.pathname.split("/").filter(Boolean);
-    var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
-    if (RED !== "X" || partes.length !== 1 || reservadas.test(partes[0])) {
-      estadoRecorrido("Abre el perfil de la cuenta (p. ej. x.com/AccionNacional) y vuelve a darle.");
-      return;
+    if (RED === "Reddit") {
+      if (!RE_SUBREDDIT.test(location.pathname)) {
+        estadoRecorrido("Abre la portada de un subreddit (p. ej. old.reddit.com/r/chile o " +
+          "/r/chile/new) y vuelve a darle.");
+        return;
+      }
+    } else {
+      var partes = location.pathname.split("/").filter(Boolean);
+      var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
+      if (RED !== "X" || partes.length !== 1 || reservadas.test(partes[0])) {
+        estadoRecorrido("Abre el perfil de la cuenta (p. ej. x.com/AccionNacional) y vuelve a darle.");
+        return;
+      }
     }
     prepararAvisos();
     recorrido = { detener: false, max: Math.max(1, parseInt(entradaMax.value, 10) || 20),
                   maxPasos: 80, pausaMin: 7000, pausaMax: 19000 };
     botonRecorrer.textContent = "Detener";
     botonRecorrer.style.background = "#e5484d";
-    recorrerPerfil().catch(function (e) {
+    (RED === "Reddit" ? recorrerSubreddit : recorrerPerfil)().catch(function (e) {
       estadoRecorrido(e.message === "detenido" ? "Detenido. Lo descargado se conserva; " +
         "al reanudar se saltan las publicaciones ya hechas." : "Error: " + e.message);
       if (e.message === "detenido" && bloques.length) descargar();
@@ -650,12 +798,13 @@
                                "Acumulador: recorrido terminado",
           (recorrido.hechas || 0) + " publicaciones descargadas. " + lineaRecorrido.textContent);
       }
+      paginaForzada = null;
       recorrido = null;
-      botonRecorrer.textContent = "Recorrer perfil";
+      botonRecorrer.textContent = TEXTO_RECORRER;
       botonRecorrer.style.background = "#1d9bf0";
     });
   });
-  if (RED === "X") {
+  if (RED === "X" || RED === "Reddit") {
     filaRecorrido.appendChild(botonRecorrer);
     filaRecorrido.appendChild(document.createTextNode("máx."));
     filaRecorrido.appendChild(entradaMax);

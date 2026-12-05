@@ -132,7 +132,7 @@ groserías que todavía no tiene.
    siguiente archivo tendrá su propio nombre y solo sus textos (lo ya descargado no se repite).
    **Vaciar** descarta lo acumulado sin preguntar.
 
-   **Recorrer perfil (solo X):** abre el perfil de una cuenta (p. ej. `x.com/AccionNacional`),
+   **Recorrer perfil (X):** abre el perfil de una cuenta (p. ej. `x.com/AccionNacional`),
    activa el acumulador, elige cuántas publicaciones (`máx.`, 20 por defecto) y pulsa
    **Recorrer perfil**. Abre una por una las publicaciones propias de la cuenta (salta reposts),
    baja por sus respuestas hasta el final desplegando "Mostrar respuestas", descarga un `.html`
@@ -152,7 +152,20 @@ groserías que todavía no tiene.
      sesión, así que X puede limitar o suspender la cuenta. Usa una cuenta secundaria, corridas
      cortas y no lo dejes corriendo todo el día.
 
-   Fuera de "Recorrer perfil", el acumulador no navega ni
+   **Recorrer subreddit (Reddit):** abre la portada de un subreddit, de preferencia en
+   **old.reddit.com** (p. ej. `old.reddit.com/r/chile`, `/r/argentina/new`, `/r/PERU/top`),
+   activa el acumulador, elige `máx.` y pulsa **Recorrer subreddit**. Toma una por una las
+   publicaciones del listado (salta anuncios y las ya hechas), lee cada una con una petición
+   —como abrirla, pero sin salir de la página— y descarga un `.html` por publicación con su
+   texto y comentarios. Al acabar la página del listado sigue con la siguiente.
+   - En **old.reddit** cada publicación trae hasta 500 comentarios y el recorrido sigue aunque
+     la pestaña quede oculta (más lento). En el Reddit nuevo solo salen los primeros comentarios
+     y la pestaña debe quedar visible.
+   - Pausas al azar de 5–12 s entre publicaciones. Si Reddit responde con error (p. ej. 429 por
+     demasiadas peticiones), espera 3 minutos y, si sigue, se detiene. Mismos avisos que en X.
+   - ⚠️ También es acceso automatizado y va contra los términos de Reddit: corridas cortas.
+
+   Fuera de los recorridos, el acumulador no navega ni
    hace scroll ni peticiones; guarda solo texto y fecha, sin nombres de usuario. Si editas
    `acumulador.js`, regenera el instalador con `python acumulador/construir_bookmarklet.py`.
 2. Ciclo de trabajo:
