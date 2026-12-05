@@ -1,10 +1,9 @@
 # Datos crudos o con texto de terceros: no se suben
 *.csv
-!recoleccion/lexico_mx.csv
+!datos/recoleccion/lexico_mx.csv
 __pycache__/
 # HTML descargado de sitios de terceros
-recoleccion/html_crudo/
-recoleccion/html_redes/
-*.bak
+datos/recoleccion/html_crudo/
 # Páginas de redes sociales guardadas desde el navegador
-recoleccion/html_redes/
+datos/recoleccion/html_redes/
+*.bak

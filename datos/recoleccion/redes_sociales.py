@@ -14,7 +14,7 @@ la de Facebook solo da comentarios de páginas que administras). Cómo guardar:
               "load more comments" / "más respuestas".
   - Facebook: abre la publicación, cambia el orden a "Todos los comentarios", despliega
               respuestas y "Ver más" de los comentarios largos.
-  Luego Ctrl+S -> "Página web, solo HTML" en recoleccion/html_redes/ (puedes usar
+  Luego Ctrl+S -> "Página web, solo HTML" en datos/recoleccion/html_redes/ (puedes usar
   subcarpetas). Estas redes solo dejan en la página lo cercano a la pantalla: guarda varias
   veces mientras bajas; los duplicados se eliminan solos. La red se detecta sola.
 
@@ -279,7 +279,10 @@ def cmd_extraer(a):
                   f"ajustar el lector", file=sys.stderr)
         for it in items:
             st["encontrados"] += 1
-            if a.solo_es and it["lang"] and it["lang"] != "es":
+            # X adivina mal el idioma de textos cortos ("Ridículo" -> pt, "CHGTPM" -> fr):
+            # solo se descarta por idioma si el texto tiene al menos 5 palabras
+            if (a.solo_es and it["lang"] and it["lang"] != "es"
+                    and len(it["texto"].split()) >= 5):
                 st["otro_idioma"] += 1
                 continue
             texto = limpiar(it["texto"])
@@ -453,7 +456,10 @@ def main():
     p.add_argument("--dir", default="html_redes", help="carpeta (o archivo) con los .html")
     p.add_argument("--lexico", help="lexico_mx.csv para el prefiltro")
     p.add_argument("--salida", default="comentarios_redes.csv")
-    p.add_argument("--min-palabras", type=int, default=3)
+    p.add_argument("--min-palabras", type=int, default=1,
+                   help="descarta textos con menos palabras (sin contar @usuario ni <URL>). "
+                        "Por defecto 1: se conservan insultos de una sola palabra "
+                        "(\"Rateros\", \"CHGTPM\") y los de puro emoji")
     p.add_argument("--todos-idiomas", dest="solo_es", action="store_false",
                    help="no filtrar por idioma (solo X marca el idioma; por defecto solo 'es')")
 
