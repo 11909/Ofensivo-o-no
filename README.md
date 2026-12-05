@@ -142,6 +142,11 @@ groserías que todavía no tiene.
    lo para en cualquier momento y descarga lo que llevaba.
    - La pestaña de X debe quedar **visible** (en su propia ventana, sin minimizar). Si la ocultas,
      X deja de cargar respuestas y el recorrido se pausa solo hasta que vuelva a verse.
+   - **Avisos:** al terminar suenan tres notas que suben y la pestaña se marca con ✅. Si se
+     interrumpe por errores de X o se pausa porque la pestaña quedó oculta, suenan notas graves y
+     la pestaña se marca con ⚠️. Si al pulsar "Recorrer perfil" Chrome pregunta si x.com puede
+     mostrar notificaciones y eliges Permitir, también aparece una notificación de Windows que se
+     queda hasta que la cierres. Si lo detienes tú, no avisa.
    - La primera vez, Chrome pregunta si el sitio puede **descargar varios archivos**: elige Permitir.
    - ⚠️ Esto **sí es navegación automatizada**: va contra los términos de X y corre con tu
      sesión, así que X puede limitar o suspender la cuenta. Usa una cuenta secundaria, corridas

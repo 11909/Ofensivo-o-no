@@ -374,12 +374,78 @@
   }
   function azar(min, max) { return min + Math.random() * (max - min); }
 
+  // ---- avisos: sonido, notificación del sistema y título de la pestaña
+  var audio = null;
+  function prepararAvisos() {          // se llama desde el clic: así el navegador lo permite
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+    } catch (e) { audio = null; }
+    try {
+      if (window.Notification && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    } catch (e) { /* sin notificaciones: queda el sonido */ }
+  }
+
+  function sonar(tipo) {               // fin: tres notas subiendo; problema: dos notas graves
+    if (!audio) return;
+    var notas = tipo === "fin" ? [660, 880, 1320] : [440, 330];
+    var t = audio.currentTime + 0.05;
+    for (var r = 0; r < (tipo === "fin" ? 2 : 3); r++) {
+      notas.forEach(function (f) {
+        var osc = audio.createOscillator(), vol = audio.createGain();
+        osc.type = "sine";
+        osc.frequency.value = f;
+        vol.gain.setValueAtTime(0.0001, t);
+        vol.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+        vol.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+        osc.connect(vol).connect(audio.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+        t += 0.32;
+      });
+      t += 0.5;
+    }
+  }
+
+  var RE_MARCA = /^(✅|⚠️) /;
+  function marcarPestana(prefijo) {   // se ve en la pestaña aunque estés en otra ventana
+    document.title = prefijo + " " + document.title.replace(RE_MARCA, "");
+  }
+  function limpiarPestana() {
+    if (RE_MARCA.test(document.title)) document.title = document.title.replace(RE_MARCA, "");
+  }
+  window.addEventListener("focus", limpiarPestana);
+
+  function notificar(tipo, titulo, cuerpo) {   // tipo: "fin" | "problema"
+    sonar(tipo);
+    marcarPestana(tipo === "fin" ? "✅" : "⚠️");
+    try {
+      if (window.Notification && Notification.permission === "granted") {
+        var n = new Notification(titulo, { body: cuerpo, requireInteraction: true,
+                                           tag: "acumulador-" + tipo });
+        n.onclick = function () { window.focus(); n.close(); };
+      }
+    } catch (e) { /* el sonido y el título ya avisaron */ }
+  }
+
   var VELOCIDAD = window.__acumuladorPrueba ? 0.02 : 1;   // solo para pruebas automáticas
   async function pausa(ms) {           // pausa que respeta "Detener" y la pestaña oculta
     var fin = Date.now() + ms * VELOCIDAD;
     while (Date.now() < fin || document.hidden) {
       if (recorrido.detener) throw new Error("detenido");
-      if (document.hidden) estadoRecorrido("En pausa: deja visible la pestaña de X.");
+      if (document.hidden) {
+        estadoRecorrido("En pausa: deja visible la pestaña de X.");
+        if (!recorrido.avisoOculta) {
+          recorrido.avisoOculta = true;
+          notificar("problema", "Acumulador en pausa",
+            "La pestaña de X quedó oculta y X deja de cargar respuestas. Déjala visible " +
+            "(p. ej. en media pantalla) y el recorrido sigue solo.");
+        }
+      } else {
+        recorrido.avisoOculta = false;
+      }
       await dormir(500);
     }
   }
@@ -502,7 +568,11 @@
       }, 15000);
       if (!abrio || hayError()) {
         errores++;
-        if (errores >= 2) { estadoRecorrido("X muestra errores; me detengo. Reintenta más tarde."); break; }
+        if (errores >= 2) {
+          estadoRecorrido("X muestra errores; me detengo. Reintenta más tarde.");
+          recorrido.problema = true;
+          break;
+        }
         estadoRecorrido("X no cargó la publicación; espero 3 minutos…");
         history.back();
         await pausa(180000);
@@ -556,6 +626,7 @@
       estadoRecorrido("Abre el perfil de la cuenta (p. ej. x.com/AccionNacional) y vuelve a darle.");
       return;
     }
+    prepararAvisos();
     recorrido = { detener: false, max: Math.max(1, parseInt(entradaMax.value, 10) || 20),
                   maxPasos: 80, pausaMin: 8000, pausaMax: 20000 };
     botonRecorrer.textContent = "Detener";
@@ -564,7 +635,15 @@
       estadoRecorrido(e.message === "detenido" ? "Detenido. Lo descargado se conserva; " +
         "al reanudar se saltan las publicaciones ya hechas." : "Error: " + e.message);
       if (e.message === "detenido" && bloques.length) descargar();
+      if (e.message === "detenido") recorrido.porUsuario = true;
+      else recorrido.problema = true;
     }).then(function () {
+      if (!recorrido.porUsuario) {     // si lo detuviste tú, no hace falta avisar
+        notificar(recorrido.problema ? "problema" : "fin",
+          recorrido.problema ? "Acumulador: recorrido interrumpido" :
+                               "Acumulador: recorrido terminado",
+          (recorrido.hechas || 0) + " publicaciones descargadas. " + lineaRecorrido.textContent);
+      }
       recorrido = null;
       botonRecorrer.textContent = "Recorrer perfil";
       botonRecorrer.style.background = "#1d9bf0";

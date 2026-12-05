@@ -48,7 +48,9 @@ URL el contenido de <code>bookmarklet.txt</code>.</p>
 <p><b>3. Recorrer perfil (solo X).</b> En el perfil de una cuenta (p. ej. x.com/AccionNacional) elige
 cuántas publicaciones (<code>máx.</code>) y pulsa <b>Recorrer perfil</b>: abre cada publicación, baja por las
 respuestas, descarga un archivo por publicación y regresa, con pausas al azar. Deja la pestaña visible
-(si se oculta, se pausa). Chrome preguntará si permites descargar varios archivos: elige Permitir.
+(si se oculta, se pausa y te avisa). Chrome preguntará si permites descargar varios archivos y
+mostrar notificaciones: elige Permitir en ambos. Al terminar suena un aviso, sale una notificación y la
+pestaña se marca con ✅ (⚠️ si se interrumpió o quedó en pausa).
 <b>Detener</b> lo para; al volver a pulsarlo continúa donde se quedó. ⚠️ Es navegación automatizada:
 va contra los términos de X y puede costarte la cuenta; usa una cuenta secundaria y corridas cortas.</p>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde
