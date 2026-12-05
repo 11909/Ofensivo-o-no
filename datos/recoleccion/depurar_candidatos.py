@@ -9,7 +9,7 @@ Limpia lexico_candidatos.csv antes de revisarlo y fusionarlo al léxico:
   3. Une duplicados que aparecen al limpiar (p. ej. "naco -- tacky" + "naco"):
      junta fuentes, conserva tus marcas de `aprobar`, tu `categoria` y tu `nota`.
 
-Uso (desde recoleccion/):
+Uso (desde datos/recoleccion/):
   python depurar_candidatos.py                                  # limpia lexico_candidatos.csv
   python depurar_candidatos.py --lexico lexico_mx.csv           # además recalcula ya_en_lexico
   python depurar_candidatos.py --entrada otro.csv --salida limpio.csv
