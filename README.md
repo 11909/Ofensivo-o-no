@@ -136,8 +136,8 @@ groserías que todavía no tiene.
    activa el acumulador, elige cuántas publicaciones (`máx.`, 20 por defecto) y pulsa
    **Recorrer perfil**. Abre una por una las publicaciones propias de la cuenta (salta reposts),
    baja por sus respuestas hasta el final desplegando "Mostrar respuestas", descarga un `.html`
-   por publicación y regresa al perfil. Hace pausas al azar (2–4 s entre scrolls, 8–20 s entre
-   publicaciones). Si X muestra errores, espera 3 minutos y, si siguen, se detiene. Recuerda las
+   por publicación y regresa al perfil. Hace pausas al azar (0.5–2.5 s entre scrolls, 7–19 s entre
+   publicaciones); da por terminado un hilo tras ~10 s sin respuestas nuevas. Si X muestra errores, espera 3 minutos y, si siguen, se detiene. Recuerda las
    publicaciones ya hechas, así que al volver a pulsarlo continúa donde se quedó. **Detener**
    lo para en cualquier momento y descarga lo que llevaba.
    - La pestaña de X debe quedar **visible** (en su propia ventana, sin minimizar). Si la ocultas,

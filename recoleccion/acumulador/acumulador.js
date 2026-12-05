@@ -507,17 +507,20 @@
   }
 
   async function bajarHastaElFinal() {
-    var sinNovedad = 0, pasos = 0, antes = vistos.size;
-    while (sinNovedad < 4 && pasos < recorrido.maxPasos) {
+    // Termina tras 4 scrolls sin textos nuevos estando hasta abajo Y al menos 10 s sin
+    // novedad: con pausas más cortas, X puede tardar más que un scroll en cargar respuestas.
+    var sinNovedad = 0, pasos = 0, antes = vistos.size, ultimaNovedad = Date.now();
+    while ((sinNovedad < 4 || Date.now() - ultimaNovedad < 10000 * VELOCIDAD) &&
+           pasos < recorrido.maxPasos) {
       window.scrollBy(0, window.innerHeight * azar(0.6, 0.9));
       pasos++;
-      await pausa(azar(1500, 3500));
+      await pausa(azar(500, 2500));
       var clics = desplegarRespuestas();
-      if (clics) await pausa(azar(2000, 4000));
+      if (clics) await pausa(azar(1000, 3000));
       escanear();
       var abajo = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
       if (vistos.size === antes && abajo) sinNovedad++;   // un clic sin textos nuevos no cuenta
-      else sinNovedad = 0;
+      else { sinNovedad = 0; ultimaNovedad = Date.now(); }
       antes = vistos.size;
       estadoRecorrido("Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max +
         ": " + bloques.length + " textos");
@@ -544,16 +547,19 @@
       // 1. Buscar en el perfil la siguiente publicación sin visitar
       // Si X regresa al inicio del timeline, hay que bajar más allá de las ya hechas: se
       // sigue mientras aparezcan publicaciones nuevas y se para tras 8 scrolls sin novedad.
-      var sig = null, sinNuevas = 0, conocidas = new Set();
-      while (!(sig = siguientePublicacion(cuenta)) && sinNuevas < 8) {
+      // (además, al menos 15 s sin publicaciones nuevas, para no rendirse antes de que X cargue)
+      var sig = null, sinNuevas = 0, conocidas = new Set(), ultimaNueva = Date.now();
+      while (!(sig = siguientePublicacion(cuenta)) &&
+             (sinNuevas < 8 || Date.now() - ultimaNueva < 15000 * VELOCIDAD)) {
         var antes = conocidas.size;
         document.querySelectorAll("article[data-testid='tweet'] a[href*='/status/'] time")
           .forEach(function (t) { conocidas.add(t.closest("a").getAttribute("href")); });
-        sinNuevas = conocidas.size > antes ? 0 : sinNuevas + 1;
+        if (conocidas.size > antes) { sinNuevas = 0; ultimaNueva = Date.now(); }
+        else sinNuevas++;
         window.scrollBy(0, window.innerHeight * azar(0.8, 1.2));
         estadoRecorrido("Buscando la siguiente publicación en el perfil (" +
           recorrido.visitados.size + " ya hechas)…");
-        await pausa(azar(1200, 2500));
+        await pausa(azar(600, 1500));
       }
       if (!sig) { estadoRecorrido("No hay más publicaciones nuevas en el perfil."); break; }
 
@@ -580,7 +586,7 @@
       }
       errores = 0;
       recorrido.enPerfil = false;
-      await pausa(azar(2500, 4500));
+      await pausa(azar(1500, 3500));
 
       // 3. Bajar por las respuestas, descargar y marcar como visitada
       window.scrollTo(0, 0);
@@ -628,7 +634,7 @@
     }
     prepararAvisos();
     recorrido = { detener: false, max: Math.max(1, parseInt(entradaMax.value, 10) || 20),
-                  maxPasos: 80, pausaMin: 8000, pausaMax: 20000 };
+                  maxPasos: 80, pausaMin: 7000, pausaMax: 19000 };
     botonRecorrer.textContent = "Detener";
     botonRecorrer.style.background = "#e5484d";
     recorrerPerfil().catch(function (e) {
