@@ -20,19 +20,33 @@ la de Facebook solo da comentarios de páginas que administras). Cómo guardar:
 
 Comandos:
   python redes_sociales.py extraer  --lexico lexico_mx.csv      # html_redes/ -> comentarios_redes.csv
-  # etiqueta a mano la columna `etiqueta` (1 ofensivo, 0 no ofensivo)
+  # etiqueta a mano la columna `clase` (o, n, g; ver abajo). `etiqueta` (1/0) se llena sola
   python redes_sociales.py proponer --lexico lexico_mx.csv      # -> lexico_candidatos_redes.csv
   # marca "si"/"no" en `aprobar` (corrige `categoria` si hace falta) y luego:
   python diccionarios_web.py fusionar --candidatos lexico_candidatos_redes.csv --lexico lexico_mx.csv
   python redes_sociales.py extraer  --lexico lexico_mx.csv      # re-prefiltra con el léxico nuevo
 
+Etiquetado en 3 clases (columna `clase`; puedes escribir la palabra o la letra):
+  ofensivo              (o, 1)  insulto, odio, burla, amenaza, sarcasmo hiriente
+  no_ofensivo           (n, 0)  texto normal, críticas sin insultos
+  groseria_no_ofensiva  (g, 2)  groserías amistosas o de énfasis: "no mames qué golazo"
+Al volver a correr `extraer`, `etiqueta` se calcula de `clase`: ofensivo -> 1 y las otras
+dos -> 0, así construir_dataset.py y unir_corpus.py siguen funcionando igual (modelo binario).
+
 `extraer` reconstruye el CSV desde TODOS los HTML de la carpeta cada vez, pero conserva las
-etiquetas que ya pusiste (por id). Así, cuando el léxico crece, la `sugerencia` de los
+etiquetas que ya pusiste (por id). Agregar HTML nuevos y volver a correrlo es seguro: los
+textos nuevos aparecen sin etiqueta y los ya etiquetados se quedan como estaban.
+Cierra el CSV en Excel antes de correrlo (Excel bloquea el archivo).
+
+Columnas `cuenta` y `pais`: la cuenta sale del nombre del archivo que genera el acumulador
+(x_@cuenta_..., reddit_r_sub_..., x_busqueda_...) y el país de --fuentes (fuentes_objetivo.csv,
+columna patron_archivo). Si la cuenta no está ahí, `pais` queda vacío; agrégala a ese CSV. Así, cuando el léxico crece, la `sugerencia` de los
 textos viejos se actualiza sin perder tu trabajo.
 
 Salidas (en .gitignore):
-  comentarios_redes.csv          id, texto, fuente, tipo, fecha, sugerencia, terminos_lexico,
-                                 etiqueta   (compatible con construir_dataset.py --corpus)
+  comentarios_redes.csv          id, texto, cuenta, pais, fuente, tipo, fecha, archivo,
+                                 sugerencia, terminos_lexico, clase, etiqueta
+                                 (compatible con construir_dataset.py --corpus)
   lexico_candidatos_redes.csv    mismo formato que lexico_candidatos.csv, para `fusionar`
 
 Privacidad: no se guarda usuario, nombre ni ID original; el id es un hash del texto, y
@@ -250,12 +264,76 @@ def id_texto(red, clave):
     return red[0].lower() + "_" + hashlib.sha1(clave.encode("utf-8")).hexdigest()[:12]
 
 
+CLASES = {"o": "ofensivo", "1": "ofensivo", "ofensivo": "ofensivo",
+          "n": "no_ofensivo", "0": "no_ofensivo", "no_ofensivo": "no_ofensivo",
+          "no ofensivo": "no_ofensivo",
+          "g": "groseria_no_ofensiva", "2": "groseria_no_ofensiva",
+          "groseria_no_ofensiva": "groseria_no_ofensiva",
+          "grosería no ofensiva": "groseria_no_ofensiva", "groseria no ofensiva": "groseria_no_ofensiva"}
+BINARIA = {"ofensivo": "1", "no_ofensivo": "0", "groseria_no_ofensiva": "0"}
+
+
+def canon_clase(v):
+    """'o', '1', 'Ofensivo'... -> 'ofensivo'; vacío -> ''; desconocido -> se deja igual."""
+    s = (v or "").strip()
+    return CLASES.get(s.lower(), s)
+
+
 def leer_etiquetas(ruta):
+    """id -> (clase, etiqueta) de lo que ya etiquetaste en el CSV anterior."""
     if not os.path.exists(ruta):
         return {}
     with open(ruta, encoding="utf-8-sig") as f:
-        return {r["id"]: r["etiqueta"].strip() for r in csv.DictReader(f)
-                if (r.get("etiqueta") or "").strip()}
+        previas = {}
+        for r in csv.DictReader(f):
+            clase = canon_clase(r.get("clase"))
+            et = (r.get("etiqueta") or "").strip()
+            if clase in BINARIA:
+                et = BINARIA[clase]            # la clase manda sobre la etiqueta
+            elif not clase and et == "1":
+                clase = "ofensivo"
+            if clase or et:
+                previas[r["id"]] = (clase, et)
+        return previas
+
+
+# Señales de que una grosería es amistosa o de énfasis (sobre el texto normalizado)
+RE_AMISTOSO = re.compile(
+    r"ja(ja)+|js(js)+|\bxd\b|te (amo|quiero|adoro)|l[ao]s? (amo|quiero|adoro)|hermos|precios|"
+    r"guap[oa]|bonit|lind[oa]|felicidades|felicito|golaz|campeon|vamos|orgullo|idola|reina|"
+    r"crack|chingon|de poca madre|a huevo|que chido|no mames|no manches|mis respetos|"
+    r"[\u2764\U0001F60D\U0001F970\U0001F602\U0001F923\U0001F495\U0001F497\U0001F525\U0001F44F]")
+
+
+def sugerir(texto, lexico):
+    """Prefiltro del léxico + pista de grosería amistosa. Es una pista, NO la etiqueta."""
+    sug, terms = prefiltrar(texto, lexico)
+    if sug == "revisar" and RE_AMISTOSO.search(normalizar(texto)):
+        sug = "candidato_groseria_no_ofensiva"
+    return sug, terms
+
+
+def cargar_paises(ruta):
+    """fuentes_objetivo.csv -> [(patron_archivo en minúsculas, pais)], patrones largos primero."""
+    if not ruta or not os.path.exists(ruta):
+        return []
+    with open(ruta, encoding="utf-8-sig") as f:
+        pares = {(r.get("patron_archivo") or "").strip().lower(): (r.get("pais") or "").strip()
+                 for r in csv.DictReader(f)}
+    return sorted(((p, pa) for p, pa in pares.items() if p and pa), key=lambda x: -len(x[0]))
+
+
+RE_CUENTA = re.compile(r"^(?:x|reddit|facebook)_(@[^_]+|r_[^_]+|busqueda)", re.I)
+
+
+def cuenta_y_pais(nombre, paises):
+    m = RE_CUENTA.match(nombre)
+    cuenta = m.group(1) if m else ""
+    if cuenta.lower().startswith("r_"):
+        cuenta = "r/" + cuenta[2:]
+    n = nombre.lower()
+    pais = next((pa for p, pa in paises if n.startswith(p + "_") or n.startswith(p + ".")), "")
+    return cuenta, pais
 
 
 def cmd_extraer(a):
@@ -267,6 +345,11 @@ def cmd_extraer(a):
 
     lexico = cargar_lexico(a.lexico)
     previas = leer_etiquetas(a.salida)
+    paises = cargar_paises(a.fuentes)
+    if a.fuentes and not paises:
+        print(f"[extraer] no encontré {a.fuentes}: la columna `pais` quedará vacía",
+              file=sys.stderr)
+    nuevos = 0
     vistos, filas, st, por_red = set(), [], Counter(), Counter()
     for arch in archivos:
         red, items = textos_de_html(arch.read_text(encoding="utf-8", errors="ignore"))
@@ -277,6 +360,7 @@ def cmd_extraer(a):
         if not items:
             print(f"[extraer] {arch.name}: es {red} pero no encontré textos; avísame para "
                   f"ajustar el lector", file=sys.stderr)
+        cuenta, pais = cuenta_y_pais(arch.name, paises)
         for it in items:
             st["encontrados"] += 1
             # X adivina mal el idioma de textos cortos ("Ridículo" -> pt, "CHGTPM" -> fr):
@@ -295,16 +379,22 @@ def cmd_extraer(a):
                 continue
             vistos.add(clave)
             tid = id_texto(it["red"], clave)
-            sug, terms = prefiltrar(texto, lexico)
+            sug, terms = sugerir(texto, lexico)
             por_red[it["red"]] += 1
-            filas.append({"id": tid, "texto": texto, "fuente": it["red"], "tipo": it["tipo"],
-                          "fecha": it["fecha"], "sugerencia": sug, "terminos_lexico": terms,
-                          "etiqueta": previas.get(tid, "")})
+            clase, et = previas.get(tid, ("", ""))
+            if tid not in previas:
+                nuevos += 1
+            filas.append({"id": tid, "texto": texto, "cuenta": cuenta, "pais": pais,
+                          "fuente": it["red"], "tipo": it["tipo"], "fecha": it["fecha"],
+                          "archivo": arch.name, "sugerencia": sug, "terminos_lexico": terms,
+                          "clase": clase, "etiqueta": et})
 
-    orden = {"candidato_ofensivo": 0, "revisar": 1, "candidato_no_ofensivo": 2}
-    filas.sort(key=lambda f: (f["etiqueta"] != "", orden.get(f["sugerencia"], 3)))
+    orden = {"candidato_ofensivo": 0, "revisar": 1, "candidato_groseria_no_ofensiva": 2,
+             "candidato_no_ofensivo": 3}
+    filas.sort(key=lambda f: (bool(f["clase"] or f["etiqueta"]), orden.get(f["sugerencia"], 4)))
 
-    campos = ["id", "texto", "fuente", "tipo", "fecha", "sugerencia", "terminos_lexico", "etiqueta"]
+    campos = ["id", "texto", "cuenta", "pais", "fuente", "tipo", "fecha", "archivo",
+              "sugerencia", "terminos_lexico", "clase", "etiqueta"]
     with open(a.salida, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos)
         w.writeheader()
@@ -315,7 +405,14 @@ def cmd_extraer(a):
           f"{st['otro_idioma']} en otro idioma")
     print(f"[extraer] {len(filas)} textos -> {a.salida}  por red: {dict(por_red)}  "
           f"{dict(Counter(f['sugerencia'] for f in filas))}  "
-          f"(etiquetas conservadas: {sum(1 for f in filas if f['etiqueta'])})")
+          f"(etiquetas conservadas: {sum(1 for f in filas if f['clase'] or f['etiqueta'])}, "
+          f"textos nuevos: {nuevos})")
+    print(f"[extraer] por país: {dict(Counter(f['pais'] or 'sin país' for f in filas))}")
+    print(f"[extraer] clases puestas: {dict(Counter(f['clase'] for f in filas if f['clase']))}")
+    desconocidas = sorted({f['clase'] for f in filas if f['clase'] and f['clase'] not in BINARIA})
+    if desconocidas:
+        print(f"[extraer] OJO, clases que no reconozco (usa o, n o g): {desconocidas}",
+              file=sys.stderr)
 
 
 # ==========================================================================
@@ -367,6 +464,9 @@ def cmd_proponer(a):
     ofens, no_ofens = [], []
     for r in filas:
         e = (r.get("etiqueta") or "").strip()
+        clase = canon_clase(r.get("clase"))
+        if clase in BINARIA:
+            e = BINARIA[clase]
         if e == "1":
             ofens.append(r["texto"])
         elif e == "0":
@@ -462,6 +562,8 @@ def main():
                         "(\"Rateros\", \"CHGTPM\") y los de puro emoji")
     p.add_argument("--todos-idiomas", dest="solo_es", action="store_false",
                    help="no filtrar por idioma (solo X marca el idioma; por defecto solo 'es')")
+    p.add_argument("--fuentes", help="fuentes_objetivo.csv, para llenar la columna `pais` "
+                                     "según el nombre del archivo")
 
     p = sub.add_parser("proponer", help="CSV etiquetado -> términos candidatos para el léxico")
     p.add_argument("--comentarios", default="comentarios_redes.csv",
