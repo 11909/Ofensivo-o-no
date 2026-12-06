@@ -45,7 +45,8 @@ textos viejos se actualiza sin perder tu trabajo.
 
 Salidas (en .gitignore):
   comentarios_redes.csv          id, texto, cuenta, pais, fuente, tipo, fecha, archivo,
-                                 sugerencia, terminos_lexico, clase, etiqueta
+                                 sugerencia, terminos_lexico, clase, etiqueta, origen_clase
+                                 (manual o regla:<nombre>, lo pone el notebook etiquetador)
                                  (compatible con construir_dataset.py --corpus)
   lexico_candidatos_redes.csv    mismo formato que lexico_candidatos.csv, para `fusionar`
 
@@ -280,7 +281,7 @@ def canon_clase(v):
 
 
 def leer_etiquetas(ruta):
-    """id -> (clase, etiqueta) de lo que ya etiquetaste en el CSV anterior."""
+    """id -> (clase, etiqueta, origen_clase) de lo que ya etiquetaste en el CSV anterior."""
     if not os.path.exists(ruta):
         return {}
     with open(ruta, encoding="utf-8-sig") as f:
@@ -293,7 +294,7 @@ def leer_etiquetas(ruta):
             elif not clase and et == "1":
                 clase = "ofensivo"
             if clase or et:
-                previas[r["id"]] = (clase, et)
+                previas[r["id"]] = (clase, et, (r.get("origen_clase") or "").strip())
         return previas
 
 
@@ -381,20 +382,20 @@ def cmd_extraer(a):
             tid = id_texto(it["red"], clave)
             sug, terms = sugerir(texto, lexico)
             por_red[it["red"]] += 1
-            clase, et = previas.get(tid, ("", ""))
+            clase, et, origen = previas.get(tid, ("", "", ""))
             if tid not in previas:
                 nuevos += 1
             filas.append({"id": tid, "texto": texto, "cuenta": cuenta, "pais": pais,
                           "fuente": it["red"], "tipo": it["tipo"], "fecha": it["fecha"],
                           "archivo": arch.name, "sugerencia": sug, "terminos_lexico": terms,
-                          "clase": clase, "etiqueta": et})
+                          "clase": clase, "etiqueta": et, "origen_clase": origen})
 
     orden = {"candidato_ofensivo": 0, "revisar": 1, "candidato_groseria_no_ofensiva": 2,
              "candidato_no_ofensivo": 3}
     filas.sort(key=lambda f: (bool(f["clase"] or f["etiqueta"]), orden.get(f["sugerencia"], 4)))
 
     campos = ["id", "texto", "cuenta", "pais", "fuente", "tipo", "fecha", "archivo",
-              "sugerencia", "terminos_lexico", "clase", "etiqueta"]
+              "sugerencia", "terminos_lexico", "clase", "etiqueta", "origen_clase"]
     with open(a.salida, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos)
         w.writeheader()
