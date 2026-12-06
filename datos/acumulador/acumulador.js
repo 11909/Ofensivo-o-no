@@ -538,8 +538,8 @@
     }
   }
 
-  async function recorrerPerfil() {
-    var cuenta = location.pathname.split("/").filter(Boolean)[0];
+  async function recorrerPerfil(cuentaFija) {
+    var cuenta = cuentaFija || location.pathname.split("/").filter(Boolean)[0];
     var perfil = "/" + cuenta;
     recorrido.visitados = leerVisitados(cuenta);
     recorrido.hechas = 0;
@@ -638,6 +638,44 @@
       new URLSearchParams(location.search).get("q") : null;
   }
   var CLAVE_HECHAS = "acumulador_busquedas_hechas";
+
+  /* Modo seguro (activado por defecto): las búsquedas en cadena son lo que más rápido hace
+     que X limite o suspenda la cuenta. Con él: 2 a 5 min de pausa entre búsquedas, scroll más
+     lento con pausas de "lectura", máx. 200 textos (o 10 resultados abiertos) por búsqueda,
+     8 búsquedas por sesión y después 1 h de descanso, y alto total al primer aviso de X
+     (con 2 h de descanso). Nada de esto garantiza que X no actúe: solo baja el ritmo. */
+  var CLAVE_SEGURO = "acumulador_modo_seguro", CLAVE_DESCANSO = "acumulador_descanso_hasta";
+  var SEGURO = { maxTextos: 200, maxResultados: 10, porSesion: 8,
+                 pausaEntreMin: 120000, pausaEntreMax: 300000,
+                 descansoSesion: 60 * 60000, descansoAviso: 2 * 60 * 60000,
+                 publicacionesReddit: 15,
+                 descansoSesionReddit: 30 * 60000, descansoAvisoReddit: 60 * 60000 };
+  function modoSeguro() { return (RED === "X" || RED === "Reddit") && casillaSegura.checked; }
+  function descansoRestante() {
+    var hasta = 0;
+    try { hasta = parseInt(localStorage.getItem(CLAVE_DESCANSO) || "0", 10) || 0; } catch (e) { /* */ }
+    return Math.max(0, hasta - Date.now());
+  }
+  function fijarDescanso(ms) {
+    try { localStorage.setItem(CLAVE_DESCANSO, String(Date.now() + ms)); } catch (e) { /* */ }
+  }
+  function minutos(ms) { return Math.max(1, Math.round(ms / 60000)); }
+  var RE_AVISO_X = new RegExp("algo salió mal|something went wrong|rate limit|límite de|" +
+    "too many requests|demasiadas solicitudes|try again|vuelve a intentar|reintentar|retry|" +
+    "cuenta (está )?(bloqueada|suspendida|restringida)|account (is )?(locked|suspended|restricted)", "i");
+  /* Aviso de X fuera de los tweets (toast, alerta, botón "Reintentar", página de bloqueo).
+     No mira el texto de los tweets, para que una palabra como "límite" no lo dispare. */
+  function avisoDeX() {
+    if (/^\/(account\/access|i\/flow\/login|login)/i.test(location.pathname)) return true;
+    var nodos = document.querySelectorAll('[role="alert"], [data-testid="toast"], ' +
+      '[data-testid="error-detail"], main [role="button"], main button');
+    for (var i = 0; i < nodos.length; i++) {
+      if (nodos[i].closest('article[data-testid="tweet"]')) continue;
+      var t = (nodos[i].innerText || nodos[i].textContent || "").trim();
+      if (t && t.length < 200 && RE_AVISO_X.test(t)) return true;
+    }
+    return false;
+  }
   function busquedasHechas() {
     try { return new Set(JSON.parse(localStorage.getItem(CLAVE_HECHAS) || "[]")); }
     catch (e) { return new Set(); }
@@ -677,18 +715,23 @@
     var sinNovedad = 0, pasos = 0, antes = vistos.size, ultimaNovedad = Date.now();
     while (bloques.length < recorrido.max &&
            (sinNovedad < 6 || Date.now() - ultimaNovedad < 15000 * VELOCIDAD) && pasos < 600) {
-      window.scrollBy(0, window.innerHeight * azar(0.6, 0.9));
+      var seguro = modoSeguro();
+      window.scrollBy(0, window.innerHeight * (seguro ? azar(0.35, 0.75) : azar(0.6, 0.9)));
       pasos++;
-      await pausa(azar(700, 2200));
-      if (pasos % 40 === 0) await pausa(azar(5000, 10000));   // respiro cada tanto
+      await pausa(seguro ? azar(1800, 5000) : azar(700, 2200));
+      if (seguro && pasos % Math.round(azar(10, 18)) === 0) {   // "leer" un rato
+        estadoRecorrido("Búsqueda «" + q + "»: pausa de lectura…");
+        await pausa(azar(15000, 40000));
+      } else if (pasos % 40 === 0) await pausa(azar(5000, 10000));   // respiro cada tanto
       escanear();
       var abajo = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
       if (vistos.size === antes && abajo) sinNovedad++;
       else { sinNovedad = 0; ultimaNovedad = Date.now(); }
       antes = vistos.size;
       estadoRecorrido("Búsqueda «" + q + "»: " + bloques.length + "/" + recorrido.max + " textos");
-      if (hayError()) { recorrido.problema = true; break; }
+      if (hayError() || (seguro && avisoDeX())) { recorrido.problema = true; break; }
     }
+    if (modoSeguro() && avisoDeX()) recorrido.problema = true;
     var n = bloques.length;
     var nombre = descargar();
     recorrido.hechas += n;
@@ -722,6 +765,7 @@
         return location.pathname.indexOf("/status/" + sig.id) >= 0 &&
           !document.contains(deLaLista) && document.querySelector('article[data-testid="tweet"]');
       }, 15000);
+      if (modoSeguro() && avisoDeX()) { recorrido.problema = true; break; }
       if (!abrio || hayError()) {
         errores++;
         if (errores >= 2) { recorrido.problema = true; break; }
@@ -755,16 +799,86 @@
     return { textos: hechas, completa: hechas >= recorrido.max || !recorrido.problema };
   }
 
+  /* Intercalar perfiles: con la casilla marcada, entre búsqueda y búsqueda se recorre un perfil
+     de la lista de perfiles (pocas publicaciones), para que la sesión no sea solo búsquedas
+     seguidas. Los perfiles cuentan dentro del tope de la sesión y se recuerdan como hechos. */
+  var CLAVE_PERFILES_HECHOS = "acumulador_perfiles_hechos";
+  var PUBLICACIONES_INTERCALADAS = { seguro: 5, normal: 10 };
+  function perfilesHechos() {
+    try { return new Set(JSON.parse(localStorage.getItem(CLAVE_PERFILES_HECHOS) || "[]")); }
+    catch (e) { return new Set(); }
+  }
+  function marcarPerfilHecho(c) {
+    var h = perfilesHechos();
+    h.add(c.toLowerCase());
+    try { localStorage.setItem(CLAVE_PERFILES_HECHOS, JSON.stringify(Array.from(h))); } catch (e) { /* */ }
+  }
+  function listaDePerfiles() {          // "@cuenta", "cuenta" o "https://x.com/cuenta", una por línea
+    var vistas = new Set();
+    return entradaPerfiles.value.split(/\n+/).map(function (l) {
+      l = l.trim();
+      if (/^https?:\/\//i.test(l)) {
+        try { l = new URL(l).pathname.split("/").filter(Boolean)[0] || ""; } catch (e) { l = ""; }
+      }
+      return l.replace(/^@/, "").trim();
+    }).filter(function (c) {
+      var k = c.toLowerCase();
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(c) || vistas.has(k)) return false;
+      vistas.add(k);
+      return true;
+    });
+  }
+  async function irAPerfil(cuenta) {   // como irABusqueda: cambia la URL sin recargar
+    var ruta = "/" + cuenta;
+    var esta = function () { return location.pathname.replace(/\/$/, "").toLowerCase() === ruta.toLowerCase(); };
+    if (esta() && document.querySelector('article[data-testid="tweet"]')) return true;
+    var viejo = document.querySelector('article[data-testid="tweet"]');
+    history.pushState({}, "", ruta);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    return esperarQue(function () {
+      return esta() && (!viejo || !document.contains(viejo)) &&
+        document.querySelector('article[data-testid="tweet"] a[href*="/status/"]');
+    }, 20000);
+  }
+
   async function recorrerBusqueda() {
     var lista = listaDeBusquedas();
     var hechasAntes = busquedasHechas();
     var actual = consultaActual();
-    if (!lista.length) lista = [actual];
-    var pendientes = lista.filter(function (q) { return lista.length === 1 || !hechasAntes.has(q); });
-    if (!pendientes.length) {
-      estadoRecorrido("Todas las búsquedas de la lista ya están hechas. Pulsa «Olvidar hechas» " +
-        "para repetirlas.");
+    if (!lista.length && actual) lista = [actual];
+    var busquedas = lista.filter(function (q) { return lista.length === 1 || !hechasAntes.has(q); });
+    var perfiles = [];
+    if (casillaIntercalar.checked) {
+      var hechosP = perfilesHechos();
+      perfiles = listaDePerfiles().filter(function (c) { return !hechosP.has(c.toLowerCase()); });
+    }
+    // Plan: búsqueda, perfil, búsqueda, perfil… (lo que sobre de una lista va al final)
+    var plan = [];
+    for (var k = 0; k < Math.max(busquedas.length, perfiles.length); k++) {
+      if (k < busquedas.length) plan.push({ tipo: "busqueda", q: busquedas[k] });
+      if (k < perfiles.length) plan.push({ tipo: "perfil", cuenta: perfiles[k] });
+    }
+    if (!plan.length) {
+      estadoRecorrido("Todas las búsquedas" + (casillaIntercalar.checked ? " y perfiles" : "") +
+        " de la lista ya están hechas. Pulsa «Olvidar hechas» para repetirlas.");
       return;
+    }
+    var seguro = modoSeguro(), quedanFuera = 0;
+    var maxBusqueda = recorrido.max;
+    if (seguro) {
+      var resta = descansoRestante();
+      if (resta > 0) {
+        estadoRecorrido("Modo seguro: descansa " + minutos(resta) + " min más antes de otra sesión " +
+          "de búsquedas (o desmarca «modo seguro», bajo tu riesgo).");
+        recorrido.porUsuario = true;   // no es un problema: no hace falta avisar
+        return;
+      }
+      quedanFuera = Math.max(0, plan.length - SEGURO.porSesion);
+      plan = plan.slice(0, SEGURO.porSesion);
+      maxBusqueda = Math.min(recorrido.max, casillaRespuestas.checked ? SEGURO.maxResultados :
+                                                                     SEGURO.maxTextos);
+      recorrido.pausaMin = 20000;
+      recorrido.pausaMax = 45000;
     }
     recorrido.hechas = 0;
     // Lo juntado antes en otras páginas se descarga; lo de esta búsqueda se olvida para
@@ -776,39 +890,109 @@
     } else if (bloques.length) {
       descargar();
     }
-    var conRespuestas = casillaRespuestas.checked, terminadas = 0;
-    for (var i = 0; i < pendientes.length; i++) {
-      var q = pendientes[i];
-      estadoRecorrido("Búsqueda " + (i + 1) + "/" + pendientes.length + ": «" + q + "»…");
-      recorrido.enPerfil = true;
-      if (!(await irABusqueda(q))) {
-        estadoRecorrido("X no abrió la búsqueda «" + q + "»; me detengo. Ábrela a mano y " +
-          "vuelve a darle a Recorrer.");
-        recorrido.problema = true;
-        break;
+    var conRespuestas = casillaRespuestas.checked, terminadas = 0, perfilesHechosSesion = 0;
+    var totalTextos = 0, totalPublicaciones = 0;
+    for (var i = 0; i < plan.length; i++) {
+      var paso = plan[i], nombrePaso, resumenPaso;
+      if (paso.tipo === "perfil") {
+        nombrePaso = "@" + paso.cuenta;
+        estadoRecorrido("Paso " + (i + 1) + "/" + plan.length + ": perfil " + nombrePaso + "…");
+        recorrido.enPerfil = true;
+        if (!(await irAPerfil(paso.cuenta))) {
+          if (seguro && avisoDeX()) {
+            fijarDescanso(SEGURO.descansoAviso);
+            estadoRecorrido("X mostró un aviso al abrir " + nombrePaso + "; me detengo. Descansa al " +
+              "menos " + minutos(SEGURO.descansoAviso) / 60 + " h antes de seguir.");
+            recorrido.problema = true;
+            break;
+          }
+          estadoRecorrido("X no abrió " + nombrePaso + " (¿no existe o está privada?); la salto.");
+          marcarPerfilHecho(paso.cuenta);
+          await pausa(azar(3000, 6000));
+          continue;
+        }
+        await pausa(azar(2000, 4000));
+        var guardaMax = recorrido.max;
+        recorrido.max = seguro ? PUBLICACIONES_INTERCALADAS.seguro : PUBLICACIONES_INTERCALADAS.normal;
+        await recorrerPerfil(paso.cuenta);
+        var pubs = recorrido.hechas;
+        recorrido.max = guardaMax;
+        recorrido.hechas = 0;
+        totalPublicaciones += pubs;
+        if (recorrido.problema) {
+          if (seguro) fijarDescanso(SEGURO.descansoAviso);
+          estadoRecorrido("X mostró errores en " + nombrePaso + "; me detengo." +
+            (seguro ? " Descansa al menos " + minutos(SEGURO.descansoAviso) / 60 + " h." : ""));
+          break;
+        }
+        marcarPerfilHecho(paso.cuenta);
+        perfilesHechosSesion++;
+        resumenPaso = nombrePaso + ": " + pubs + " publicaciones";
+      } else {
+        var q = paso.q;
+        nombrePaso = "«" + q + "»";
+        estadoRecorrido("Paso " + (i + 1) + "/" + plan.length + ": búsqueda " + nombrePaso + "…");
+        recorrido.enPerfil = true;
+        if (!(await irABusqueda(q))) {
+          estadoRecorrido("X no abrió la búsqueda " + nombrePaso + "; me detengo. Ábrela a mano y " +
+            "vuelve a darle a Recorrer.");
+          recorrido.problema = true;
+          break;
+        }
+        await pausa(azar(2000, 4000));
+        if (seguro && avisoDeX()) {
+          fijarDescanso(SEGURO.descansoAviso);
+          estadoRecorrido("X mostró un aviso al abrir " + nombrePaso + "; me detengo. Descansa al menos " +
+            minutos(SEGURO.descansoAviso) / 60 + " h antes de seguir.");
+          recorrido.problema = true;
+          break;
+        }
+        recorrido.max = maxBusqueda;
+        recorrido.hechas = 0;
+        busquedaActual = q;
+        var res;
+        try {
+          res = conRespuestas ? await abrirResultados(q) : await juntarResultados(q);
+        } finally {
+          busquedaActual = null;
+        }
+        totalTextos += res ? res.textos : 0;
+        if (recorrido.problema) {
+          if (seguro) {
+            fijarDescanso(SEGURO.descansoAviso);
+            estadoRecorrido("X mostró un aviso en " + nombrePaso + "; me detengo. Lo juntado se descargó. " +
+              "Descansa al menos " + minutos(SEGURO.descansoAviso) / 60 + " h antes de seguir.");
+          } else {
+            estadoRecorrido("X muestra errores en " + nombrePaso + "; me detengo. Reintenta más tarde.");
+          }
+          break;
+        }
+        marcarBusquedaHecha(q);
+        terminadas++;
+        resumenPaso = nombrePaso + ": " + res.textos + (conRespuestas ? " resultados" : " textos") +
+          (res.textos ? "" : " (sin resultados nuevos)");
       }
-      await pausa(azar(2000, 4000));
-      busquedaActual = q;
-      var res;
-      try {
-        res = conRespuestas ? await abrirResultados(q) : await juntarResultados(q);
-      } finally {
-        busquedaActual = null;
+      estadoRecorrido("Paso " + (i + 1) + "/" + plan.length + " · " + resumenPaso);
+      if (i < plan.length - 1) {
+        if (seguro) {                     // 2 a 5 min entre pasos
+          var espera = azar(SEGURO.pausaEntreMin, SEGURO.pausaEntreMax);
+          estadoRecorrido(resumenPaso + ". Descanso de " + minutos(espera) + " min antes del paso " +
+            (i + 2) + "/" + plan.length + "…");
+          await pausa(espera);
+        } else {
+          await pausa(azar(5000, 10000));   // descanso entre pasos (5 a 10 s)
+        }
       }
-      if (recorrido.problema) {
-        estadoRecorrido("X muestra errores en «" + q + "»; me detengo. Reintenta más tarde.");
-        break;
-      }
-      marcarBusquedaHecha(q);
-      terminadas++;
-      estadoRecorrido("Lista «" + q + "» (" + (i + 1) + "/" + pendientes.length + "): " +
-        res.textos + (conRespuestas ? " resultados" : " textos") +
-        (res.textos ? "" : " (sin resultados nuevos)"));
-      if (i < pendientes.length - 1) await pausa(azar(5000, 10000));   // descanso entre búsquedas (5 a 10 s)
     }
+    recorrido.hechas = totalTextos + totalPublicaciones;
     if (!recorrido.problema) {
-      estadoRecorrido("Terminado: " + terminadas + " búsqueda(s), " + recorrido.hechas +
-        (conRespuestas ? " resultados abiertos." : " textos."));
+      if (seguro) fijarDescanso(SEGURO.descansoSesion);
+      estadoRecorrido("Terminado: " + terminadas + " búsqueda(s) (" + totalTextos +
+        (conRespuestas ? " resultados" : " textos") + ")" +
+        (perfilesHechosSesion ? " y " + perfilesHechosSesion + " perfil(es) (" + totalPublicaciones +
+          " publicaciones)" : "") + "." +
+        (seguro ? " Modo seguro: descansa " + minutos(SEGURO.descansoSesion) + " min antes de otra " +
+          "sesión" + (quedanFuera ? " (quedan " + quedanFuera + " pasos en las listas)." : ".") : ""));
     }
   }
 
@@ -847,6 +1031,81 @@
     return new DOMParser().parseFromString(await r.text(), "text/html");
   }
 
+  /* Lectura con scroll de una publicación de Reddit: se abre en un marco (iframe) encima de la
+     página, se baja por los comentarios y se despliegan los "más respuestas" / "load more
+     comments". Si Reddit no deja abrirla en el marco, el recorrido sigue leyéndolas como antes
+     (una petición, sin desplegar). En un hilo abierto se hace lo mismo sobre la página. */
+  var RE_RHILO = /^\/r\/[^/]+\/comments\//i;
+  var RE_MAS_REDDIT = new RegExp("load more|more repl|more comments|view more|show more|" +
+    "más respuestas|mas respuestas|más comentarios|mas comentarios|cargar más|ver más|\\d+ repl", "i");
+  var RE_AVISO_REDDIT = /whoa there|too many requests|rate limit|you've been blocked|has sido bloquead|try again later|vuelve a intentar/i;
+  var marco = null, marcoBloqueado = false;
+  function quitarMarco() { if (marco) { marco.remove(); marco = null; } }
+  function avisoReddit(d) {
+    if (d.querySelector("shreddit-comment, div.thing.comment, shreddit-post, div.thing.link")) return false;
+    return RE_AVISO_REDDIT.test((d.title || "") + " " + ((d.body && d.body.innerText) || "").slice(0, 3000));
+  }
+  async function bajarYDesplegar(w, d, etiqueta) {
+    var seguro = modoSeguro(), clics = 0, maxClics = seguro ? 25 : 60;
+    var sinNovedad = 0, pasos = 0, antes = -1;
+    while (sinNovedad < 4 && pasos < 150) {
+      pasos++;
+      w.scrollBy(0, w.innerHeight * azar(0.5, 0.9));
+      await pausa(seguro ? azar(750, 2000) : azar(400, 1000));
+      var botones = d.querySelectorAll("span.morecomments a, button, faceplate-partial [role='button']");
+      for (var i = 0; i < botones.length && clics < maxClics; i++) {
+        var b = botones[i], t = (b.textContent || "").replace(/\s+/g, " ").trim();
+        if (b.__acumuladorClic || !t || t.length > 60 || !RE_MAS_REDDIT.test(t)) continue;
+        if (b.closest && b.closest("header, nav, aside, #right-sidebar-container")) continue;
+        b.__acumuladorClic = true;
+        b.click();
+        clics++;
+        await pausa(seguro ? azar(1000, 2500) : azar(400, 1000));
+      }
+      if (avisoReddit(d)) return { problema: true };
+      var n = d.querySelectorAll("shreddit-comment, div.thing.comment").length;
+      var abajo = w.innerHeight + w.scrollY >= d.documentElement.scrollHeight - 120;
+      if (n === antes && abajo) sinNovedad++; else sinNovedad = 0;
+      antes = n;
+      estadoRecorrido(etiqueta + ": " + n + " comentarios · " + clics + " «más respuestas» abiertos…");
+    }
+    return { problema: false };
+  }
+  async function leerConScroll(url, etiqueta) {   // null si Reddit no deja usar el marco
+    quitarMarco();
+    marco = document.createElement("iframe");
+    marco.style.cssText = "position:fixed;left:0;top:0;width:62vw;height:100vh;border:0;" +
+      "z-index:2147483600;background:#fff;box-shadow:0 0 0 3px #1d9bf0";
+    marco.src = url;
+    document.body.appendChild(marco);
+    var cargo = await esperarQue(function () {
+      var d = marco.contentDocument;
+      return d && d.readyState !== "loading" && d.location.href !== "about:blank" &&
+        (d.querySelector("shreddit-comment, div.thing.comment, shreddit-post, div.thing.link") || avisoReddit(d));
+    }, 25000);
+    if (!cargo) { quitarMarco(); return null; }
+    await pausa(azar(750, 1500));
+    var d = marco.contentDocument;
+    var r = await bajarYDesplegar(marco.contentWindow, d, etiqueta);
+    return { doc: d, problema: r.problema };
+  }
+
+  async function recorrerHilo() {   // el hilo abierto: bajar, desplegar y descargar
+    recorrido.hechas = 0;
+    recorrido.enPerfil = true;      // se lee al final, completo
+    var r = await bajarYDesplegar(window, document, "Hilo");
+    recorrido.enPerfil = false;
+    if (r.problema) {
+      if (modoSeguro()) fijarDescanso(SEGURO.descansoAvisoReddit);
+      estadoRecorrido("Reddit mostró un aviso de límite; me detengo y descargo lo que hay.");
+      recorrido.problema = true;
+    }
+    escanear();
+    var n = bloques.length, nombre = descargar();
+    recorrido.hechas = 1;
+    if (!r.problema) estadoRecorrido("Hilo listo: " + n + " textos" + (nombre ? " · " + nombre : ""));
+  }
+
   async function recorrerSubreddit() {
     var sub = location.pathname.match(RE_SUBREDDIT)[1];
     var clave = "reddit_r_" + sub;
@@ -863,6 +1122,17 @@
       descargar();
     }
     var cola = [], enCola = new Set(), siguienteListado = null, primera = true, errores = 0;
+    var seguro = modoSeguro();
+    if (seguro) {
+      var resta = descansoRestante();
+      if (resta > 0) {
+        estadoRecorrido("Modo seguro: descansa " + minutos(resta) + " min más antes de otra sesión " +
+          "(o desmarca «modo seguro», bajo tu riesgo).");
+        recorrido.porUsuario = true;
+        return;
+      }
+      recorrido.max = Math.min(recorrido.max, SEGURO.publicacionesReddit);
+    }
 
     function encolar(lista) {
       lista.forEach(function (p) {
@@ -880,7 +1150,7 @@
           siguienteListado = sig1 && sig1.href;
         } else if (esOld && siguienteListado) {
           estadoRecorrido("Leyendo la siguiente página del listado…");
-          await pausa(azar(3000, 6000));
+          await pausa(azar(1500, 3000));
           var docL = await descargarHTML(siguienteListado);
           encolar(publicacionesDe(docL));
           var sig2 = docL.querySelector("span.next-button a");
@@ -890,7 +1160,7 @@
           while (!cola.length && sinNuevas < 6) {
             window.scrollTo(0, document.body.scrollHeight);
             estadoRecorrido("Bajando en el subreddit para cargar más publicaciones…");
-            await pausa(azar(1500, 3000));
+            await pausa(azar(750, 1500));
             var antes = enCola.size;
             encolar(publicacionesDe(document));
             if (enCola.size === antes) sinNuevas++;
@@ -902,13 +1172,39 @@
       var url = new URL(pub.url, location.origin);
       if (esOld) url.searchParams.set("limit", "500");
 
-      // 2. Leer la publicación (sin abrirla)
-      estadoRecorrido("Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max + ": leyendo…");
-      var doc;
-      try {
+      // 2. Leer la publicación: con scroll en un marco o, si no se puede, con una petición
+      var etiquetaPub = "Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max;
+      estadoRecorrido(etiquetaPub + ": leyendo…");
+      var doc = null;
+      if (!marcoBloqueado) {
+        var lectura = await leerConScroll(url.href, etiquetaPub);
+        if (!lectura) {
+          marcoBloqueado = true;
+          estadoRecorrido("Reddit no dejó abrir la publicación en un marco; sigo leyéndolas sin " +
+            "scroll (como antes).");
+          await pausa(2000);
+        } else if (lectura.problema) {
+          quitarMarco();
+          if (seguro) fijarDescanso(SEGURO.descansoAvisoReddit);
+          estadoRecorrido("Reddit mostró un aviso de límite; me detengo." +
+            (seguro ? " Descansa al menos " + minutos(SEGURO.descansoAvisoReddit) / 60 + " h." : ""));
+          recorrido.problema = true;
+          break;
+        } else {
+          doc = lectura.doc;
+        }
+      }
+      if (!doc) try {
         doc = await descargarHTML(url.href);
       } catch (e) {
         if (e.message === "detenido") throw e;
+        if (e.status === 429 && seguro) {
+          fijarDescanso(SEGURO.descansoAvisoReddit);
+          estadoRecorrido("Reddit respondió «demasiadas peticiones» (429); me detengo. Descansa al " +
+            "menos " + minutos(SEGURO.descansoAvisoReddit) / 60 + " h.");
+          recorrido.problema = true;
+          break;
+        }
         errores++;
         if (errores >= 2) {
           estadoRecorrido("Reddit responde con errores (" + e.message + "); me detengo. " +
@@ -916,9 +1212,9 @@
           recorrido.problema = true;
           break;
         }
-        estadoRecorrido("Reddit no respondió (" + e.message + "); espero 3 minutos…");
+        estadoRecorrido("Reddit no respondió (" + e.message + "); espero 1.5 minutos…");
         cola.unshift(pub);
-        await pausa(180000);
+        await pausa(90000);
         continue;
       }
       errores = 0;
@@ -930,17 +1226,24 @@
       var n = bloques.length;
       var nombre = descargar();
       paginaForzada = null;
+      quitarMarco();
       guardarVisitado(clave, pub.id);
       recorrido.hechas++;
       estadoRecorrido("Listas " + recorrido.hechas + "/" + recorrido.max +
         (nombre ? " · " + n + " textos · " + nombre : " · sin textos") +
-        (!esOld && n < 15 ? " (en old.reddit.com salen más comentarios)" : ""));
+        (marcoBloqueado && !esOld && n < 15 ? " (en old.reddit.com salen más comentarios)" : ""));
 
-      // 4. Descansar antes de la siguiente
-      if (recorrido.hechas < recorrido.max) await pausa(azar(5000, 12000));
+      // 4. Descansar antes de la siguiente (más en modo seguro)
+      if (recorrido.hechas < recorrido.max) {
+        await pausa(seguro ? azar(10000, 22500) : azar(2500, 6000));
+      }
     }
+    quitarMarco();
     if (recorrido.hechas >= recorrido.max) {
-      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones. Vuelve a darle para seguir.");
+      if (seguro) fijarDescanso(SEGURO.descansoSesionReddit);
+      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones." +
+        (seguro ? " Modo seguro: descansa " + minutos(SEGURO.descansoSesionReddit) + " min antes de seguir." :
+                  " Vuelve a darle para seguir."));
     }
   }
 
@@ -954,10 +1257,37 @@
   entradaMax.type = "number"; entradaMax.min = "1"; entradaMax.value = "20";
   entradaMax.title = "Publicaciones por corrida";
   entradaMax.style.cssText = "width:46px;margin:0 6px;font:inherit;border-radius:4px;border:0;padding:2px";
-  var TEXTO_RECORRER = RED === "Reddit" ? "Recorrer subreddit" : "Recorrer";
+  var TEXTO_RECORRER = RED !== "Reddit" ? "Recorrer" :
+    /^\/r\/[^/]+\/comments\//i.test(location.pathname) ? "Recorrer hilo" : "Recorrer subreddit";
   // Solo X: opciones para búsquedas
   var casillaRespuestas = document.createElement("input");
   casillaRespuestas.type = "checkbox";
+  var casillaIntercalar = document.createElement("input");
+  casillaIntercalar.type = "checkbox";
+  try { casillaIntercalar.checked = localStorage.getItem("acumulador_intercalar") === "si"; } catch (e) { /* */ }
+  casillaIntercalar.addEventListener("change", function () {
+    try { localStorage.setItem("acumulador_intercalar", casillaIntercalar.checked ? "si" : "no"); } catch (e) { /* */ }
+    entradaPerfiles.style.display = casillaIntercalar.checked ? "block" : "none";
+  });
+  var entradaPerfiles = document.createElement("textarea");
+  entradaPerfiles.rows = 3;
+  entradaPerfiles.placeholder = "Perfiles para intercalar: @cuenta o https://x.com/cuenta, uno por línea";
+  entradaPerfiles.style.cssText = "width:100%;box-sizing:border-box;margin-top:4px;font:11px/1.3 monospace;" +
+    "border-radius:4px;border:0;padding:3px;display:" + (casillaIntercalar.checked ? "block" : "none");
+  try { entradaPerfiles.value = localStorage.getItem("acumulador_lista_perfiles") || ""; } catch (e) { /* */ }
+  entradaPerfiles.addEventListener("input", function () {
+    try { localStorage.setItem("acumulador_lista_perfiles", entradaPerfiles.value); } catch (e) { /* */ }
+  });
+  ["keydown", "keyup", "keypress"].forEach(function (t) {
+    entradaPerfiles.addEventListener(t, function (e) { e.stopPropagation(); });
+  });
+  var casillaSegura = document.createElement("input");
+  casillaSegura.type = "checkbox";
+  casillaSegura.checked = true;
+  try { casillaSegura.checked = localStorage.getItem(CLAVE_SEGURO) !== "no"; } catch (e) { /* */ }
+  casillaSegura.addEventListener("change", function () {
+    try { localStorage.setItem(CLAVE_SEGURO, casillaSegura.checked ? "si" : "no"); } catch (e) { /* */ }
+  });
   var entradaLista = document.createElement("textarea");
   entradaLista.rows = 4;
   entradaLista.placeholder = "Una búsqueda por línea (o su URL de x.com/search)";
@@ -977,16 +1307,17 @@
   var botonRecorrer = boton(TEXTO_RECORRER, function () {
     if (recorrido) { recorrido.detener = true; estadoRecorrido("Deteniendo…"); return; }
     if (RED === "Reddit") {
-      if (!RE_SUBREDDIT.test(location.pathname)) {
+      if (!RE_SUBREDDIT.test(location.pathname) && !RE_RHILO.test(location.pathname)) {
         estadoRecorrido("Abre la portada de un subreddit (p. ej. old.reddit.com/r/chile o " +
-          "/r/chile/new) y vuelve a darle.");
+          "/r/chile/new) o un hilo, y vuelve a darle.");
         return;
       }
     } else {
       var partes = location.pathname.split("/").filter(Boolean);
       var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
       var esPerfil = partes.length === 1 && !reservadas.test(partes[0]);
-      var esBusqueda = !!consultaActual() || (!esPerfil && listaDeBusquedas().length > 0);
+      var esBusqueda = !!consultaActual() || (!esPerfil && (listaDeBusquedas().length > 0 ||
+        (casillaIntercalar.checked && listaDePerfiles().length > 0)));
       if (RED !== "X" || (!esBusqueda && !esPerfil)) {
         estadoRecorrido("Abre el perfil de una cuenta (p. ej. x.com/AccionNacional) o una búsqueda " +
           "(x.com/search?q=…), o escribe búsquedas en la lista, y vuelve a darle.");
@@ -998,7 +1329,8 @@
                   maxPasos: 80, pausaMin: 7000, pausaMax: 19000 };
     botonRecorrer.textContent = "Detener";
     botonRecorrer.style.background = "#e5484d";
-    (RED === "Reddit" ? recorrerSubreddit : esBusqueda ? recorrerBusqueda : recorrerPerfil)().catch(function (e) {
+    (RED === "Reddit" ? (RE_RHILO.test(location.pathname) ? recorrerHilo : recorrerSubreddit) :
+      esBusqueda ? recorrerBusqueda : recorrerPerfil)().catch(function (e) {
       estadoRecorrido(e.message === "detenido" ? "Detenido. Lo descargado se conserva; " +
         "al reanudar se saltan las publicaciones ya hechas." : "Error: " + e.message);
       if (e.message === "detenido" && bloques.length) descargar();
@@ -1013,12 +1345,13 @@
       }
       paginaForzada = null;
       busquedaActual = null;
+      quitarMarco();
       recorrido = null;
       botonRecorrer.textContent = TEXTO_RECORRER;
       botonRecorrer.style.background = "#1d9bf0";
     });
   });
-  if (RED === "X" && consultaActual()) entradaMax.value = "300";
+  if (RED === "X" && consultaActual()) entradaMax.value = casillaSegura.checked ? "150" : "300";
   if (RED === "X" || RED === "Reddit") {
     filaRecorrido.appendChild(botonRecorrer);
     filaRecorrido.appendChild(document.createTextNode("máx."));
@@ -1035,12 +1368,34 @@
       etiqueta.appendChild(document.createTextNode(" con respuestas (abre cada resultado; máx. = " +
         "resultados). Sin marcar: máx. = textos de la lista de resultados."));
       var olvidar = boton("Olvidar hechas", function () {
-        try { localStorage.removeItem(CLAVE_HECHAS); } catch (e) { /* */ }
-        estadoRecorrido("Listo: las búsquedas de la lista se volverán a recorrer.");
+        try { localStorage.removeItem(CLAVE_HECHAS); localStorage.removeItem(CLAVE_PERFILES_HECHOS); } catch (e) { /* */ }
+        estadoRecorrido("Listo: las búsquedas y perfiles de las listas se volverán a recorrer.");
       });
       olvidar.style.marginTop = "4px";
-      [resumen, etiqueta, entradaLista, olvidar].forEach(function (e) { opciones.appendChild(e); });
+      var etiquetaSegura = document.createElement("label");
+      etiquetaSegura.style.cssText = "display:block;margin-top:4px";
+      etiquetaSegura.appendChild(casillaSegura);
+      etiquetaSegura.appendChild(document.createTextNode(" modo seguro: 2–5 min entre búsquedas, " +
+        "máx. " + SEGURO.maxTextos + " textos (o " + SEGURO.maxResultados + " resultados) por búsqueda, " +
+        SEGURO.porSesion + " pasos (búsquedas o perfiles) por sesión y 1 h de descanso; se detiene al " +
+        "primer aviso de X."));
+      var etiquetaIntercalar = document.createElement("label");
+      etiquetaIntercalar.style.cssText = "display:block;margin-top:4px";
+      etiquetaIntercalar.appendChild(casillaIntercalar);
+      etiquetaIntercalar.appendChild(document.createTextNode(" intercalar perfiles: entre búsqueda y " +
+        "búsqueda recorre un perfil de esta lista (" + PUBLICACIONES_INTERCALADAS.seguro + " publicaciones " +
+        "en modo seguro, " + PUBLICACIONES_INTERCALADAS.normal + " sin él). Cuentan en el tope de la sesión."));
+      [resumen, etiqueta, etiquetaSegura, entradaLista, etiquetaIntercalar, entradaPerfiles, olvidar]
+        .forEach(function (e) { opciones.appendChild(e); });
       filaRecorrido.appendChild(opciones);
+    } else {
+      var etiquetaSeguraR = document.createElement("label");
+      etiquetaSeguraR.style.cssText = "display:block;margin-top:6px;font-size:11px";
+      etiquetaSeguraR.appendChild(casillaSegura);
+      etiquetaSeguraR.appendChild(document.createTextNode(" modo seguro: scroll lento, 10–23 s entre " +
+        "publicaciones, máx. " + SEGURO.publicacionesReddit + " por sesión y 30 min de descanso; se " +
+        "detiene al primer aviso de límite."));
+      filaRecorrido.appendChild(etiquetaSeguraR);
     }
     filaRecorrido.appendChild(lineaRecorrido);
   }

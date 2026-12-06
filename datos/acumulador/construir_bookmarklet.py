@@ -58,16 +58,35 @@ va contra los términos de X y puede costarte la cuenta; usa una cuenta secundar
 del panel eliges el modo:</p>
 <ul>
  <li><b>Sin marcar «con respuestas»</b>: baja por los resultados hasta juntar <code>máx.</code> textos
-     (300 por defecto) y descarga un solo archivo.</li>
+     (150 por defecto en modo seguro, 300 sin él) y descarga un solo archivo.</li>
  <li><b>Con «con respuestas»</b>: abre uno por uno hasta <code>máx.</code> resultados, baja por sus
      respuestas y descarga un archivo por resultado (como en el perfil).</li>
 </ul>
 <p>Todos los archivos salen como <code>x_busqueda_&lt;consulta&gt;_&lt;fecha&gt;.html</code>, igual que
 <code>patron_archivo</code> en <code>fuentes_objetivo.csv</code>. Para recorrer varias seguidas, pega en
 la caja de <b>Búsquedas</b> una consulta (o su URL de x.com/search) por línea y pulsa <b>Recorrer</b>
-desde cualquier página de X que no sea un perfil: pasa sola de una a otra, con 5 a 10 s de
-descanso entre ellas. Las búsquedas terminadas se recuerdan y se saltan; <b>Olvidar hechas</b>
-las vuelve a habilitar.</p>
+desde cualquier página de X que no sea un perfil: pasa sola de una a otra. Las búsquedas
+terminadas se recuerdan y se saltan; <b>Olvidar hechas</b> las vuelve a habilitar.</p>
+<p><b>Modo seguro</b> (marcado por defecto, en <b>Búsquedas</b>): las búsquedas en cadena son lo que
+más rápido hace que X limite o suspenda la cuenta. Con él, el acumulador espera de 2 a 5 min entre
+búsquedas, baja más lento y con pausas de lectura, junta como máximo 200 textos (o abre 10
+resultados) por búsqueda, hace 8 pasos por sesión y luego exige 1 h de descanso. Al primer aviso
+de X ("Algo salió mal", límite, Reintentar, bloqueo) se detiene, descarga lo juntado y pide 2 h de
+descanso. Corre un solo recorrido a la vez, con la pestaña visible. Sin el modo seguro hay 5 a 10 s
+entre búsquedas y no hay topes. Nada de esto garantiza que X no actúe contra la cuenta.</p>
+<p><b>Intercalar perfiles</b> (en <b>Búsquedas</b>): marca la casilla y pega perfiles en la segunda caja
+(<code>@cuenta</code> o <code>https://x.com/cuenta</code>, uno por línea; sirve el contenido de
+<code>perfiles_x_pendientes.txt</code>). El recorrido alterna búsqueda → perfil → búsqueda → perfil…;
+en cada perfil abre 5 publicaciones (10 sin modo seguro) con sus respuestas. Los perfiles cuentan como
+pasos dentro del tope de 8 por sesión y se recuerdan como hechos (<b>Olvidar hechas</b> los reinicia).</p>
+<p><b>5. Reddit.</b> En la portada de un subreddit (mejor <code>old.reddit.com/r/chile</code>) pulsa
+<b>Recorrer subreddit</b>: abre cada publicación en un recuadro encima de la página, baja sola por los
+comentarios, despliega «load more comments» / «más respuestas», descarga un archivo por publicación y
+pasa a la siguiente. Si Reddit no deja abrirla en el recuadro, la lee sin scroll (en el Reddit nuevo
+salen menos comentarios). Dentro de un hilo abierto el botón dice <b>Recorrer hilo</b> y hace lo mismo
+solo con ese hilo. Con <b>modo seguro</b> (marcado por defecto): scroll lento, 10 a 23 s entre
+publicaciones, máximo 15 por sesión y luego 30 min de descanso; se detiene al primer aviso de límite
+(«whoa there», 429) y pide 1 h. Deja la pestaña visible.</p>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde
 lo no descargado.</p>
 <p>Fuera de los recorridos, el acumulador no hace scroll, peticiones ni navega: solo copia
