@@ -3,7 +3,8 @@
  * apareciendo mientras TÚ haces scroll en X, Reddit o Facebook.
  *
  * - Normalmente no navega, no hace scroll ni peticiones: solo copia lo que ya está en tu
- *   pantalla. La excepción es "Recorrer perfil" (solo X), que sí navega y hace scroll solo.
+ *   pantalla. La excepción son los recorridos ("Recorrer" en un perfil o una búsqueda de X,
+ *   "Recorrer subreddit" en Reddit), que sí navegan y hacen scroll solos.
  * - Guarda una versión mínima de cada texto (fecha + texto); no guarda nombres de usuario.
  * - El archivo descargado lo lee igual `redes_sociales.py extraer` (ponlo en html_redes/).
  *
@@ -189,6 +190,8 @@
 
   var METADATOS = {
     X: function () {
+      // Durante un recorrido de búsqueda todo se nombra con la consulta: x_busqueda_<consulta>_…
+      if (busquedaActual) return { cuenta: "busqueda", titulo: busquedaActual };
       var partes = location.pathname.split("/").filter(Boolean);
       var q = new URLSearchParams(location.search).get("q");
       if (partes[0] === "search" && q) return { cuenta: "busqueda", titulo: q };
@@ -372,6 +375,7 @@
      suspender cuentas que navegan de forma automatizada. La pestaña debe quedar visible
      (si se oculta, X deja de cargar respuestas y el recorrido se pausa solo). */
   var recorrido = null;
+  var busquedaActual = null;   // consulta que se está recorriendo (para el nombre del archivo)
 
   function dormir(ms) {
     return new Promise(function (ok) { setTimeout(ok, ms); });
@@ -480,9 +484,9 @@
   }
 
   /* Enlace (el de la hora) de la siguiente publicación propia del perfil sin visitar.
-     Se saltan los reposts de otras cuentas. */
+     Se saltan los reposts de otras cuentas. Sin cuenta (búsqueda): cualquier publicación. */
   function siguientePublicacion(cuenta) {
-    var re = new RegExp("^/" + cuenta + "/status/(\\d+)$", "i");
+    var re = new RegExp("^/" + (cuenta || "[^/]+") + "/status/(\\d+)$", "i");
     var arts = document.querySelectorAll('article[data-testid="tweet"]');
     for (var i = 0; i < arts.length; i++) {
       var t = arts[i].querySelector("a[href*='/status/'] time");
@@ -618,6 +622,193 @@
     }
     if (recorrido.hechas >= recorrido.max) {
       estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones. Vuelve a darle para seguir.");
+    }
+  }
+
+  // ================================================================== RECORRER BÚSQUEDA (X)
+  /* En una búsqueda de X (x.com/search?q=…&f=live) junta los tweets de los resultados.
+     - Sin "con respuestas": baja por los resultados hasta juntar `máx.` textos y descarga un
+       solo archivo x_busqueda_<consulta>_<fecha>.html.
+     - Con "con respuestas": abre uno por uno hasta `máx.` resultados (como en el perfil), baja
+       por sus respuestas y descarga un archivo por resultado, también como x_busqueda_<consulta>_….
+     Con varias búsquedas en la lista, al terminar una pasa sola a la siguiente (sin recargar
+     la página) con una pausa larga entre ellas. Las búsquedas terminadas se recuerdan. */
+  function consultaActual() {
+    return location.pathname.replace(/\/$/, "") === "/search" ?
+      new URLSearchParams(location.search).get("q") : null;
+  }
+  var CLAVE_HECHAS = "acumulador_busquedas_hechas";
+  function busquedasHechas() {
+    try { return new Set(JSON.parse(localStorage.getItem(CLAVE_HECHAS) || "[]")); }
+    catch (e) { return new Set(); }
+  }
+  function marcarBusquedaHecha(q) {
+    var h = busquedasHechas();
+    h.add(q);
+    try { localStorage.setItem(CLAVE_HECHAS, JSON.stringify(Array.from(h))); } catch (e) { /* */ }
+  }
+  function listaDeBusquedas() {         // una consulta por línea; se aceptan también URLs de búsqueda
+    return entradaLista.value.split(/\n+/).map(function (l) {
+      l = l.trim();
+      if (/^https?:\/\//i.test(l)) {
+        try { l = new URL(l).searchParams.get("q") || ""; } catch (e) { l = ""; }
+      }
+      return l.trim();
+    }).filter(Boolean);
+  }
+
+  /* Cambia a otra búsqueda sin recargar (X es una sola página: se cambia la URL y se avisa
+     a su enrutador, como al usar Atrás/Adelante). */
+  async function irABusqueda(q) {
+    if (consultaActual() === q) return true;
+    var viejo = document.querySelector('article[data-testid="tweet"]');
+    history.pushState({}, "", "/search?q=" + encodeURIComponent(q) + "&src=typed_query&f=live");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    return esperarQue(function () {
+      return consultaActual() === q && (!viejo || !document.contains(viejo)) &&
+        document.querySelector('article[data-testid="tweet"]');
+    }, 20000);
+  }
+
+  async function juntarResultados(q) {  // modo sin respuestas: un archivo con los resultados
+    recorrido.enPerfil = false;
+    window.scrollTo(0, 0);
+    escanear();
+    var sinNovedad = 0, pasos = 0, antes = vistos.size, ultimaNovedad = Date.now();
+    while (bloques.length < recorrido.max &&
+           (sinNovedad < 6 || Date.now() - ultimaNovedad < 15000 * VELOCIDAD) && pasos < 600) {
+      window.scrollBy(0, window.innerHeight * azar(0.6, 0.9));
+      pasos++;
+      await pausa(azar(700, 2200));
+      if (pasos % 40 === 0) await pausa(azar(5000, 10000));   // respiro cada tanto
+      escanear();
+      var abajo = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+      if (vistos.size === antes && abajo) sinNovedad++;
+      else { sinNovedad = 0; ultimaNovedad = Date.now(); }
+      antes = vistos.size;
+      estadoRecorrido("Búsqueda «" + q + "»: " + bloques.length + "/" + recorrido.max + " textos");
+      if (hayError()) { recorrido.problema = true; break; }
+    }
+    var n = bloques.length;
+    var nombre = descargar();
+    recorrido.hechas += n;
+    return { textos: n, nombre: nombre, completa: n >= recorrido.max };
+  }
+
+  async function abrirResultados(q) {   // modo con respuestas: un archivo por resultado
+    var clave = "busqueda_" + q;
+    recorrido.visitados = leerVisitados(clave);
+    var hechas = 0, errores = 0;
+    while (hechas < recorrido.max) {
+      recorrido.enPerfil = true;          // la lista de resultados no se acumula
+      var sig = null, sinNuevas = 0, conocidas = new Set(), ultimaNueva = Date.now();
+      while (!(sig = siguientePublicacion(null)) &&
+             (sinNuevas < 8 || Date.now() - ultimaNueva < 15000 * VELOCIDAD)) {
+        var antes = conocidas.size;
+        document.querySelectorAll("article[data-testid='tweet'] a[href*='/status/'] time")
+          .forEach(function (t) { conocidas.add(t.closest("a").getAttribute("href")); });
+        if (conocidas.size > antes) { sinNuevas = 0; ultimaNueva = Date.now(); }
+        else sinNuevas++;
+        window.scrollBy(0, window.innerHeight * azar(0.8, 1.2));
+        estadoRecorrido("Búsqueda «" + q + "»: buscando el siguiente resultado (" +
+          recorrido.visitados.size + " ya hechos)…");
+        await pausa(azar(600, 1500));
+      }
+      if (!sig) break;
+
+      var deLaLista = sig.enlace.closest("article");
+      sig.enlace.click();
+      var abrio = await esperarQue(function () {
+        return location.pathname.indexOf("/status/" + sig.id) >= 0 &&
+          !document.contains(deLaLista) && document.querySelector('article[data-testid="tweet"]');
+      }, 15000);
+      if (!abrio || hayError()) {
+        errores++;
+        if (errores >= 2) { recorrido.problema = true; break; }
+        estadoRecorrido("X no cargó el resultado; espero 3 minutos…");
+        history.back();
+        await pausa(180000);
+        continue;
+      }
+      errores = 0;
+      recorrido.enPerfil = false;
+      await pausa(azar(1500, 3500));
+      window.scrollTo(0, 0);
+      escanear();
+      await bajarHastaElFinal();
+      var nombre = descargar();
+      guardarVisitado(clave, sig.id);
+      hechas++;
+      recorrido.hechas++;
+      estadoRecorrido("Búsqueda «" + q + "»: " + hechas + "/" + recorrido.max + " resultados" +
+        (nombre ? " · último: " + nombre : " · sin textos"));
+
+      recorrido.enPerfil = true;
+      var deLaPublicacion = document.querySelector('article[data-testid="tweet"]');
+      history.back();
+      await esperarQue(function () {
+        if (deLaPublicacion && document.contains(deLaPublicacion)) return false;
+        return consultaActual() === q && document.querySelector('article[data-testid="tweet"]');
+      }, 15000);
+      if (hechas < recorrido.max) await pausa(azar(recorrido.pausaMin, recorrido.pausaMax));
+    }
+    return { textos: hechas, completa: hechas >= recorrido.max || !recorrido.problema };
+  }
+
+  async function recorrerBusqueda() {
+    var lista = listaDeBusquedas();
+    var hechasAntes = busquedasHechas();
+    var actual = consultaActual();
+    if (!lista.length) lista = [actual];
+    var pendientes = lista.filter(function (q) { return lista.length === 1 || !hechasAntes.has(q); });
+    if (!pendientes.length) {
+      estadoRecorrido("Todas las búsquedas de la lista ya están hechas. Pulsa «Olvidar hechas» " +
+        "para repetirlas.");
+      return;
+    }
+    recorrido.hechas = 0;
+    // Lo juntado antes en otras páginas se descarga; lo de esta búsqueda se olvida para
+    // que entre en su archivo con el nombre de la consulta.
+    var soloAqui = Object.keys(conteoPorPagina).every(function (k) { return k === pagina(); });
+    if (bloques.length && soloAqui) {
+      bloques.forEach(function (h) { vistos.delete(h); });
+      vaciar(true);
+    } else if (bloques.length) {
+      descargar();
+    }
+    var conRespuestas = casillaRespuestas.checked, terminadas = 0;
+    for (var i = 0; i < pendientes.length; i++) {
+      var q = pendientes[i];
+      estadoRecorrido("Búsqueda " + (i + 1) + "/" + pendientes.length + ": «" + q + "»…");
+      recorrido.enPerfil = true;
+      if (!(await irABusqueda(q))) {
+        estadoRecorrido("X no abrió la búsqueda «" + q + "»; me detengo. Ábrela a mano y " +
+          "vuelve a darle a Recorrer.");
+        recorrido.problema = true;
+        break;
+      }
+      await pausa(azar(2000, 4000));
+      busquedaActual = q;
+      var res;
+      try {
+        res = conRespuestas ? await abrirResultados(q) : await juntarResultados(q);
+      } finally {
+        busquedaActual = null;
+      }
+      if (recorrido.problema) {
+        estadoRecorrido("X muestra errores en «" + q + "»; me detengo. Reintenta más tarde.");
+        break;
+      }
+      marcarBusquedaHecha(q);
+      terminadas++;
+      estadoRecorrido("Lista «" + q + "» (" + (i + 1) + "/" + pendientes.length + "): " +
+        res.textos + (conRespuestas ? " resultados" : " textos") +
+        (res.textos ? "" : " (sin resultados nuevos)"));
+      if (i < pendientes.length - 1) await pausa(azar(20000, 45000));   // descanso entre búsquedas
+    }
+    if (!recorrido.problema) {
+      estadoRecorrido("Terminado: " + terminadas + " búsqueda(s), " + recorrido.hechas +
+        (conRespuestas ? " resultados abiertos." : " textos."));
     }
   }
 
@@ -763,7 +954,26 @@
   entradaMax.type = "number"; entradaMax.min = "1"; entradaMax.value = "20";
   entradaMax.title = "Publicaciones por corrida";
   entradaMax.style.cssText = "width:46px;margin:0 6px;font:inherit;border-radius:4px;border:0;padding:2px";
-  var TEXTO_RECORRER = RED === "Reddit" ? "Recorrer subreddit" : "Recorrer perfil";
+  var TEXTO_RECORRER = RED === "Reddit" ? "Recorrer subreddit" : "Recorrer";
+  // Solo X: opciones para búsquedas
+  var casillaRespuestas = document.createElement("input");
+  casillaRespuestas.type = "checkbox";
+  var entradaLista = document.createElement("textarea");
+  entradaLista.rows = 4;
+  entradaLista.placeholder = "Una búsqueda por línea (o su URL de x.com/search)";
+  entradaLista.style.cssText = "width:100%;box-sizing:border-box;margin-top:4px;font:11px/1.3 monospace;" +
+    "border-radius:4px;border:0;padding:3px";
+  try { entradaLista.value = localStorage.getItem("acumulador_lista_busquedas") || ""; } catch (e) { /* */ }
+  entradaLista.addEventListener("input", function () {
+    try { localStorage.setItem("acumulador_lista_busquedas", entradaLista.value); } catch (e) { /* */ }
+  });
+  casillaRespuestas.addEventListener("change", function () {   // máx. tiene otro sentido en cada modo
+    if (casillaRespuestas.checked && entradaMax.value === "300") entradaMax.value = "20";
+    if (!casillaRespuestas.checked && entradaMax.value === "20") entradaMax.value = "300";
+  });
+  ["keydown", "keyup", "keypress"].forEach(function (t) {   // que X no tome las teclas como atajos
+    entradaLista.addEventListener(t, function (e) { e.stopPropagation(); });
+  });
   var botonRecorrer = boton(TEXTO_RECORRER, function () {
     if (recorrido) { recorrido.detener = true; estadoRecorrido("Deteniendo…"); return; }
     if (RED === "Reddit") {
@@ -775,8 +985,11 @@
     } else {
       var partes = location.pathname.split("/").filter(Boolean);
       var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
-      if (RED !== "X" || partes.length !== 1 || reservadas.test(partes[0])) {
-        estadoRecorrido("Abre el perfil de la cuenta (p. ej. x.com/AccionNacional) y vuelve a darle.");
+      var esPerfil = partes.length === 1 && !reservadas.test(partes[0]);
+      var esBusqueda = !!consultaActual() || (!esPerfil && listaDeBusquedas().length > 0);
+      if (RED !== "X" || (!esBusqueda && !esPerfil)) {
+        estadoRecorrido("Abre el perfil de una cuenta (p. ej. x.com/AccionNacional) o una búsqueda " +
+          "(x.com/search?q=…), o escribe búsquedas en la lista, y vuelve a darle.");
         return;
       }
     }
@@ -785,7 +998,7 @@
                   maxPasos: 80, pausaMin: 7000, pausaMax: 19000 };
     botonRecorrer.textContent = "Detener";
     botonRecorrer.style.background = "#e5484d";
-    (RED === "Reddit" ? recorrerSubreddit : recorrerPerfil)().catch(function (e) {
+    (RED === "Reddit" ? recorrerSubreddit : esBusqueda ? recorrerBusqueda : recorrerPerfil)().catch(function (e) {
       estadoRecorrido(e.message === "detenido" ? "Detenido. Lo descargado se conserva; " +
         "al reanudar se saltan las publicaciones ya hechas." : "Error: " + e.message);
       if (e.message === "detenido" && bloques.length) descargar();
@@ -799,15 +1012,36 @@
           (recorrido.hechas || 0) + " publicaciones descargadas. " + lineaRecorrido.textContent);
       }
       paginaForzada = null;
+      busquedaActual = null;
       recorrido = null;
       botonRecorrer.textContent = TEXTO_RECORRER;
       botonRecorrer.style.background = "#1d9bf0";
     });
   });
+  if (RED === "X" && consultaActual()) entradaMax.value = "300";
   if (RED === "X" || RED === "Reddit") {
     filaRecorrido.appendChild(botonRecorrer);
     filaRecorrido.appendChild(document.createTextNode("máx."));
     filaRecorrido.appendChild(entradaMax);
+    if (RED === "X") {
+      var opciones = document.createElement("details");
+      opciones.style.cssText = "margin-top:6px;font-size:11px";
+      var resumen = document.createElement("summary");
+      resumen.textContent = "Búsquedas";
+      resumen.style.cursor = "pointer";
+      var etiqueta = document.createElement("label");
+      etiqueta.style.cssText = "display:block;margin-top:4px";
+      etiqueta.appendChild(casillaRespuestas);
+      etiqueta.appendChild(document.createTextNode(" con respuestas (abre cada resultado; máx. = " +
+        "resultados). Sin marcar: máx. = textos de la lista de resultados."));
+      var olvidar = boton("Olvidar hechas", function () {
+        try { localStorage.removeItem(CLAVE_HECHAS); } catch (e) { /* */ }
+        estadoRecorrido("Listo: las búsquedas de la lista se volverán a recorrer.");
+      });
+      olvidar.style.marginTop = "4px";
+      [resumen, etiqueta, entradaLista, olvidar].forEach(function (e) { opciones.appendChild(e); });
+      filaRecorrido.appendChild(opciones);
+    }
     filaRecorrido.appendChild(lineaRecorrido);
   }
 

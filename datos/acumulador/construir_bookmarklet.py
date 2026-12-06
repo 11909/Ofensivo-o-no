@@ -46,16 +46,31 @@ URL el contenido de <code>bookmarklet.txt</code>.</p>
  <li>Desde <code>datos/recoleccion/</code> corre <code>python redes_sociales.py extraer --lexico lexico_mx.csv</code>.</li>
 </ol>
 <p><b>3. Recorrer perfil (solo X).</b> En el perfil de una cuenta (p. ej. x.com/AccionNacional) elige
-cuántas publicaciones (<code>máx.</code>) y pulsa <b>Recorrer perfil</b>: abre cada publicación, baja por las
+cuántas publicaciones (<code>máx.</code>) y pulsa <b>Recorrer</b>: abre cada publicación, baja por las
 respuestas, descarga un archivo por publicación y regresa, con pausas al azar. Deja la pestaña visible
 (si se oculta, se pausa y te avisa). Chrome preguntará si permites descargar varios archivos y
 mostrar notificaciones: elige Permitir en ambos. Al terminar suena un aviso, sale una notificación y la
 pestaña se marca con ✅ (⚠️ si se interrumpió o quedó en pausa).
 <b>Detener</b> lo para; al volver a pulsarlo continúa donde se quedó. ⚠️ Es navegación automatizada:
 va contra los términos de X y puede costarte la cuenta; usa una cuenta secundaria y corridas cortas.</p>
+<p><b>4. Recorrer búsquedas (solo X).</b> Abre una búsqueda (p. ej.
+<code>x.com/search?q=pinche%20lang%3Aes&amp;f=live</code>) y pulsa <b>Recorrer</b>. En <b>Búsquedas</b>
+del panel eliges el modo:</p>
+<ul>
+ <li><b>Sin marcar «con respuestas»</b>: baja por los resultados hasta juntar <code>máx.</code> textos
+     (300 por defecto) y descarga un solo archivo.</li>
+ <li><b>Con «con respuestas»</b>: abre uno por uno hasta <code>máx.</code> resultados, baja por sus
+     respuestas y descarga un archivo por resultado (como en el perfil).</li>
+</ul>
+<p>Todos los archivos salen como <code>x_busqueda_&lt;consulta&gt;_&lt;fecha&gt;.html</code>, igual que
+<code>patron_archivo</code> en <code>fuentes_objetivo.csv</code>. Para recorrer varias seguidas, pega en
+la caja de <b>Búsquedas</b> una consulta (o su URL de x.com/search) por línea y pulsa <b>Recorrer</b>
+desde cualquier página de X que no sea un perfil: pasa sola de una a otra, con 20 a 45 s de
+descanso entre ellas. Las búsquedas terminadas se recuerdan y se saltan; <b>Olvidar hechas</b>
+las vuelve a habilitar.</p>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde
 lo no descargado.</p>
-<p>Fuera de "Recorrer perfil", el acumulador no hace scroll, peticiones ni navega: solo copia
+<p>Fuera de los recorridos, el acumulador no hace scroll, peticiones ni navega: solo copia
 texto y fecha de lo que ya está en tu pantalla, sin nombres de usuario.</p>
 </body></html>
 """

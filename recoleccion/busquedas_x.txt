@@ -1,0 +1,71 @@
+pinche lang:es
+"no mames" lang:es
+pendejo lang:es -filter:links
+güey lang:es
+"no mames" golazo
+"bien chingón" lang:es
+"eres un pendejo" lang:es
+"pinche idiota" OR "pinche imbécil" lang:es
+"chinga tu madre" lang:es -filter:links
+"weon culiao" OR "aweonao" lang:es
+malparido OR "gonorrea hp" lang:es
+cojudo OR conchatumadre lang:es
+mamaguevo OR "coño e tu madre" lang:es
+"sos un pelotudo" OR "sos un forro" lang:es
+"pinches nacos" OR "pinche indio" lang:es
+flaites OR "peruanos culiaos" OR haitianos lang:es
+venecos lang:es
+serrano OR cholo lang:es -filter:links
+"negros de mierda" OR bolitas OR paraguas lang:es
+"pinche vieja" OR "vieja loca" lang:es
+feminazis OR feminazi lang:es
+"a la cocina" OR "mal cogida" lang:es
+"pinche gorda" OR "pinche gordo" OR "gorda asquerosa" lang:es
+"estás bien fea" OR "qué feo estás" OR "cara de" lang:es
+"pinche joto" OR "pinches jotos" OR maricón lang:es
+maraco OR maracos lang:es
+trolo OR trolos lang:es
+"marica" lang:es -filter:links
+"marcha del orgullo" OR "comunidad LGBT" lang:es
+"retrasado mental" OR retrasada OR mongolito lang:es
+autista OR "pareces down" OR subnormal lang:es -filter:links
+"personas con discapacidad" OR "síndrome de Down" OR "Teletón" lang:es
+"felicidades genio" OR "bravo campeón" OR "qué inteligente" lang:es
+"gracias por nada" OR "ay sí tú muy" OR "pobrecito" lang:es
+parce OR "qué chimba" lang:es
+causa OR "qué tal" pata lang:es
+chamo OR "qué fino" OR pana lang:es
+"che boludo" OR "qué boludo" lang:es
+cachai OR "la raja" OR "weón" lang:es
+weon lang:es
+culiao lang:es
+parce lang:es
+gonorrea lang:es
+causa lang:es
+cojudo lang:es
+chamo lang:es
+mamaguevo lang:es
+chairos OR fifís lang:es -filter:links
+"los migrantes" lang:es -filter:links
+"weona culiá" OR "maraca" lang:es
+"gato" OR "trola" lang:es -filter:links
+"8M" OR "violencia de género" lang:es -filter:links
+guatona OR guatón lang:es
+prieta OR "prieto feo" lang:es
+"te ves hermosa" OR "qué guapa" lang:es
+cabro OR cabros lang:es -filter:links
+mongólico OR "weon down" lang:es
+to:lopezobrador_ lang:es -filter:links
+to:XochitlGalvez lang:es -filter:links
+to:alitomorenoc lang:es -filter:links
+to:JMilei lang:es -filter:links
+to:CFKArgentina lang:es -filter:links
+to:GabrielBoric lang:es -filter:links
+to:joseantoniokast lang:es -filter:links
+to:petrogustavo lang:es -filter:links
+to:AlvaroUribeVel lang:es -filter:links
+to:KeikoFujimori lang:es -filter:links
+to:NicolasMaduro lang:es -filter:links
+to:MariaCorinaYA lang:es -filter:links
+to:nayibbukele lang:es -filter:links
+"qué capo" OR "un genio" lang:es -filter:links
