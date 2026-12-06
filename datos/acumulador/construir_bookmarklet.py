@@ -65,7 +65,7 @@ del panel eliges el modo:</p>
 <p>Todos los archivos salen como <code>x_busqueda_&lt;consulta&gt;_&lt;fecha&gt;.html</code>, igual que
 <code>patron_archivo</code> en <code>fuentes_objetivo.csv</code>. Para recorrer varias seguidas, pega en
 la caja de <b>Búsquedas</b> una consulta (o su URL de x.com/search) por línea y pulsa <b>Recorrer</b>
-desde cualquier página de X que no sea un perfil: pasa sola de una a otra, con 20 a 45 s de
+desde cualquier página de X que no sea un perfil: pasa sola de una a otra, con 5 a 10 s de
 descanso entre ellas. Las búsquedas terminadas se recuerdan y se saltan; <b>Olvidar hechas</b>
 las vuelve a habilitar.</p>
 <p>Otro clic en el marcador oculta o muestra el panel. Si recargas la página (F5) se pierde

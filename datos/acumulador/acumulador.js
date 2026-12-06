@@ -804,7 +804,7 @@
       estadoRecorrido("Lista «" + q + "» (" + (i + 1) + "/" + pendientes.length + "): " +
         res.textos + (conRespuestas ? " resultados" : " textos") +
         (res.textos ? "" : " (sin resultados nuevos)"));
-      if (i < pendientes.length - 1) await pausa(azar(20000, 45000));   // descanso entre búsquedas
+      if (i < pendientes.length - 1) await pausa(azar(5000, 10000));   // descanso entre búsquedas (5 a 10 s)
     }
     if (!recorrido.problema) {
       estadoRecorrido("Terminado: " + terminadas + " búsqueda(s), " + recorrido.hechas +
