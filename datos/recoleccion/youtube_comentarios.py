@@ -178,8 +178,14 @@ def cargar_lexico(ruta):
     return sorted(lex, key=lambda x: -len(x[0]))
 
 
+# Palabras comunes que contienen un término del léxico seguido de hasta 3 letras (el patrón
+# acepta "mensa" + "je"). Se quitan antes de buscar para que no salgan como groserías.
+FALSOS_POSITIVOS = re.compile(
+    r"(?<!\w)(mensajes?|mensajer[oa]s?|alvaro|culiacan|basural(es)?|qlq)(?!\w)")
+
+
 def prefiltrar(texto, lexico):
-    norm = normalizar(texto)
+    norm = FALSOS_POSITIVOS.sub(" ", normalizar(texto))
     hallados = {}
     for term, cat, patron in lexico:
         if patron.search(norm):

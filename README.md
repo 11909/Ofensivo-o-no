@@ -20,6 +20,41 @@ datos/
 modelo/                      # entrenamiento y evaluación de la red (pendiente)
 ```
 
+## Datos de trabajo: carpeta de Google Drive
+
+Los datos **no** viven en el repo (tienen texto de terceros): todos los CSV y HTML de trabajo están en una
+carpeta privada de Google Drive, `Mi unidad/ML/ofensivo_no_ofensivo/` (si la carpeta `ML ` tiene un espacio al
+final, quítaselo: Windows no maneja bien esos nombres). Es la única copia que se edita; el notebook `notebooks/etiquetador_colab.ipynb` la usa directamente y,
+con Google Drive para escritorio, en Windows aparece como `G:\Mi unidad\ML\ofensivo_no_ofensivo\`.
+
+```
+ofensivo_no_ofensivo/
+  html_redes/                      # HTML del acumulador (X, Reddit, Facebook)
+  html_crudo/                      # caché de los diccionarios web (diccionarios_web.py descargar)
+  lexico_mx.csv                    # léxico de trabajo (fuente de verdad; el del repo es solo una copia publicada)
+  fuentes_objetivo.csv             # cuentas, subreddits y búsquedas a recolectar (+ avance)
+  comentarios_redes.csv            # comentarios extraídos y etiquetados (lo actualiza el notebook)
+  comentarios_redes_bitacora.csv   # cada etiqueta al momento (recuperación)
+  comentarios_redes_*.csv/.json/.txt  # cachés de los modelos, auditoría y estado: los crea el notebook
+  frases_diccionarios.csv          # frases de ejemplo de los diccionarios web
+  lexico_candidatos.csv            # términos candidatos para el léxico
+  propuesta_lexico.csv             # términos propuestos (formato de `fusionar`)
+```
+
+Todos los scripts usan rutas relativas a la carpeta donde los corres, así que para usar los datos de Drive
+desde tu laptop **corre los scripts estando en esa carpeta** y llámalos con la ruta del repo (en PowerShell):
+
+```powershell
+$REPO = "C:\Users\mende\Music\Ofensivo-o-no\datos"
+cd "G:\Mi unidad\ML\ofensivo_no_ofensivo"
+python "$REPO\recoleccion\redes_sociales.py" extraer --lexico lexico_mx.csv --fuentes fuentes_objetivo.csv
+python "$REPO\recoleccion\diccionarios_web.py" extraer --lexico lexico_mx.csv
+python "$REPO\recoleccion\diccionarios_web.py" fusionar --candidatos propuesta_lexico.csv --lexico lexico_mx.csv
+```
+
+Los comandos de las secciones siguientes funcionan igual: solo cambia la carpeta desde la que los corres.
+Para publicar el léxico en el repo, copia el `lexico_mx.csv` de Drive a `datos/recoleccion/` antes del commit.
+
 ## 1. Recolectar comentarios mexicanos (YouTube)
 
 1. Crea un proyecto en Google Cloud Console, habilita **YouTube Data API v3** y genera una API key.
