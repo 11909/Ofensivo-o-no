@@ -61,6 +61,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -314,12 +315,23 @@ def sugerir(texto, lexico):
     return sug, terms
 
 
+def clave_archivo(nombre):
+    """Nombre de archivo o patron_archivo comparable: minúsculas, sin acentos y sin "__".
+
+    Evita que un archivo no cuente para su fuente porque el sistema guardó "güey" con otra forma Unicode
+    (NFC/NFD) o porque el patrón trae dos guiones bajos seguidos y el acumulador los junta en uno.
+    """
+    n = unicodedata.normalize("NFKD", (nombre or "").strip().lower())
+    n = "".join(c for c in n if not unicodedata.combining(c))
+    return re.sub(r"_+", "_", n).rstrip("_")
+
+
 def cargar_paises(ruta):
     """fuentes_objetivo.csv -> [(patron_archivo en minúsculas, pais)], patrones largos primero."""
     if not ruta or not os.path.exists(ruta):
         return []
     with open(ruta, encoding="utf-8-sig") as f:
-        pares = {(r.get("patron_archivo") or "").strip().lower(): (r.get("pais") or "").strip()
+        pares = {clave_archivo(r.get("patron_archivo") or ""): (r.get("pais") or "").strip()
                  for r in csv.DictReader(f)}
     return sorted(((p, pa) for p, pa in pares.items() if p and pa), key=lambda x: -len(x[0]))
 
@@ -332,7 +344,7 @@ def cuenta_y_pais(nombre, paises):
     cuenta = m.group(1) if m else ""
     if cuenta.lower().startswith("r_"):
         cuenta = "r/" + cuenta[2:]
-    n = nombre.lower()
+    n = clave_archivo(nombre)
     pais = next((pa for p, pa in paises if n.startswith(p + "_") or n.startswith(p + ".")), "")
     return cuenta, pais
 
