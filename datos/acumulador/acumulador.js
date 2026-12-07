@@ -703,10 +703,16 @@
     var viejo = document.querySelector('article[data-testid="tweet"]');
     history.pushState({}, "", "/search?q=" + encodeURIComponent(q) + "&src=typed_query&f=live");
     window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
-    return esperarQue(function () {
+    var ok = await esperarQue(function () {
       return consultaActual() === q && (!viejo || !document.contains(viejo)) &&
-        document.querySelector('article[data-testid="tweet"]');
+        (document.querySelector('article[data-testid="tweet"]') || busquedaVacia());
     }, 20000);
+    return ok && !document.querySelector('article[data-testid="tweet"]') ? "vacia" : ok;
+  }
+  function busquedaVacia() {           // X muestra "No hay resultados para …"
+    if (document.querySelector('[data-testid="emptyState"]')) return true;
+    var t = (document.querySelector("main") || document.body).innerText || "";
+    return /no hay resultados|no results for|sin resultados/i.test(t);
   }
 
   async function juntarResultados(q) {  // modo sin respuestas: un archivo con los resultados
@@ -893,7 +899,7 @@
       descargar();
     }
     var conRespuestas = casillaRespuestas.checked, terminadas = 0, perfilesHechosSesion = 0;
-    var totalTextos = 0, totalPublicaciones = 0;
+    var totalTextos = 0, totalPublicaciones = 0, fallosSeguidos = 0, saltados = [];
     for (var i = 0; i < plan.length; i++) {
       var paso = plan[i], nombrePaso, resumenPaso;
       if (paso.tipo === "perfil") {
@@ -908,7 +914,15 @@
             recorrido.problema = true;
             break;
           }
+          fallosSeguidos++;
+          if (fallosSeguidos >= 3) {
+            estadoRecorrido("X no abrió 3 pasos seguidos (el último, " + nombrePaso + "); me detengo. " +
+              "Recarga la página y vuelve a darle a Recorrer.");
+            recorrido.problema = true;
+            break;
+          }
           estadoRecorrido("X no abrió " + nombrePaso + " (¿no existe o está privada?); la salto.");
+          saltados.push(nombrePaso);
           marcarPerfilHecho(paso.cuenta);
           await pausa(azar(3000, 6000));
           continue;
@@ -935,11 +949,28 @@
         nombrePaso = "«" + q + "»";
         estadoRecorrido("Paso " + (i + 1) + "/" + plan.length + ": búsqueda " + nombrePaso + "…");
         recorrido.enPerfil = true;
-        if (!(await irABusqueda(q))) {
-          estadoRecorrido("X no abrió la búsqueda " + nombrePaso + "; me detengo. Ábrela a mano y " +
-            "vuelve a darle a Recorrer.");
-          recorrido.problema = true;
-          break;
+        var abierta = await irABusqueda(q);
+        if (abierta !== true) {
+          if (seguro && avisoDeX()) {
+            fijarDescanso(SEGURO.descansoAviso);
+            estadoRecorrido("X mostró un aviso al abrir " + nombrePaso + "; me detengo. Descansa al menos " +
+              minutos(SEGURO.descansoAviso) / 60 + " h antes de seguir.");
+            recorrido.problema = true;
+            break;
+          }
+          fallosSeguidos++;
+          if (fallosSeguidos >= 3) {     // tres seguidas: más bien X no está cargando
+            estadoRecorrido("X no abrió 3 pasos seguidos (el último, " + nombrePaso + "); me detengo. " +
+              "Recarga la página y vuelve a darle a Recorrer.");
+            recorrido.problema = true;
+            break;
+          }
+          marcarBusquedaHecha(q);
+          saltados.push(nombrePaso);
+          estadoRecorrido((abierta === "vacia" ? "Sin resultados para " : "X no abrió ") + nombrePaso +
+            "; la salto y sigo.");
+          await pausa(azar(3000, 6000));
+          continue;
         }
         await pausa(azar(2000, 4000));
         if (seguro && avisoDeX()) {
@@ -974,6 +1005,7 @@
         resumenPaso = nombrePaso + ": " + res.textos + (conRespuestas ? " resultados" : " textos") +
           (res.textos ? "" : " (sin resultados nuevos)");
       }
+      fallosSeguidos = 0;
       estadoRecorrido("Paso " + (i + 1) + "/" + plan.length + " · " + resumenPaso);
       if (i < plan.length - 1) {
         if (seguro) {                     // 2 a 5 min entre pasos
@@ -994,7 +1026,8 @@
         (perfilesHechosSesion ? " y " + perfilesHechosSesion + " perfil(es) (" + totalPublicaciones +
           " publicaciones)" : "") + "." +
         (seguro ? " Modo seguro: descansa " + minutos(SEGURO.descansoSesion) + " min antes de otra " +
-          "sesión" + (quedanFuera ? " (quedan " + quedanFuera + " pasos en las listas)." : ".") : ""));
+          "sesión" + (quedanFuera ? " (quedan " + quedanFuera + " pasos en las listas)." : ".") : "") +
+        (saltados.length ? " Saltados: " + saltados.join(", ") + "." : ""));
     }
   }
 
