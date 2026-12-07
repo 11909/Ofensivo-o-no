@@ -70,7 +70,7 @@ terminadas se recuerdan y se saltan; <b>Olvidar hechas</b> las vuelve a habilita
 <p><b>Modo seguro</b> (marcado por defecto, en <b>Búsquedas</b>): las búsquedas en cadena son lo que
 más rápido hace que X limite o suspenda la cuenta. Con él, el acumulador espera de 2 a 5 min entre
 búsquedas, baja más lento y con pausas de lectura, junta como máximo 200 textos (o abre 10
-resultados) por búsqueda, hace 8 pasos por sesión y luego exige 1 h de descanso. Al primer aviso
+resultados) por búsqueda, hace 8 pasos por sesión y luego exige 25 min de descanso. Al primer aviso
 de X ("Algo salió mal", límite, Reintentar, bloqueo) se detiene, descarga lo juntado y pide 2 h de
 descanso. Corre un solo recorrido a la vez, con la pestaña visible. Sin el modo seguro hay 5 a 10 s
 entre búsquedas y no hay topes. Nada de esto garantiza que X no actúe contra la cuenta.</p>
@@ -79,6 +79,10 @@ entre búsquedas y no hay topes. Nada de esto garantiza que X no actúe contra l
 <code>perfiles_x_pendientes.txt</code>). El recorrido alterna búsqueda → perfil → búsqueda → perfil…;
 en cada perfil abre 5 publicaciones (10 sin modo seguro) con sus respuestas. Los perfiles cuentan como
 pasos dentro del tope de 8 por sesión y se recuerdan como hechos (<b>Olvidar hechas</b> los reinicia).</p>
+<p><b>Seguir solo</b> (en <b>Búsquedas</b>, con modo seguro): al terminar una sesión espera el descanso
+(25 min, más 1 a 5 min al azar) y lanza sola la siguiente, hasta acabar las listas. Se detiene al primer
+aviso de X. Pulsar <b>Recorrer</b> durante la espera cancela la siguiente sesión. Deja la pestaña
+visible y el equipo sin suspender.</p>
 <p><b>5. Reddit.</b> En la portada de un subreddit (mejor <code>old.reddit.com/r/chile</code>) pulsa
 <b>Recorrer subreddit</b>: abre cada publicación en un recuadro encima de la página, baja sola por los
 comentarios, despliega «load more comments» / «más respuestas», descarga un archivo por publicación y

@@ -643,12 +643,12 @@
   /* Modo seguro (activado por defecto): las búsquedas en cadena son lo que más rápido hace
      que X limite o suspenda la cuenta. Con él: 2 a 5 min de pausa entre búsquedas, scroll más
      lento con pausas de "lectura", máx. 200 textos (o 10 resultados abiertos) por búsqueda,
-     8 búsquedas por sesión y después 1 h de descanso, y alto total al primer aviso de X
+     8 pasos por sesión y después 25 min de descanso, y alto total al primer aviso de X
      (con 2 h de descanso). Nada de esto garantiza que X no actúe: solo baja el ritmo. */
   var CLAVE_SEGURO = "acumulador_modo_seguro", CLAVE_DESCANSO = "acumulador_descanso_hasta";
   var SEGURO = { maxTextos: 200, maxResultados: 10, porSesion: 8,
                  pausaEntreMin: 120000, pausaEntreMax: 300000,
-                 descansoSesion: 60 * 60000, descansoAviso: 2 * 60 * 60000,
+                 descansoSesion: 25 * 60000, descansoAviso: 2 * 60 * 60000,
                  publicacionesReddit: 15,
                  descansoSesionReddit: 30 * 60000, descansoAvisoReddit: 60 * 60000 };
   function modoSeguro() { return (RED === "X" || RED === "Reddit") && casillaSegura.checked; }
@@ -876,6 +876,7 @@
       }
       quedanFuera = Math.max(0, plan.length - SEGURO.porSesion);
       plan = plan.slice(0, SEGURO.porSesion);
+      recorrido.quedan = quedanFuera;
       maxBusqueda = Math.min(recorrido.max, casillaRespuestas.checked ? SEGURO.maxResultados :
                                                                      SEGURO.maxTextos);
       recorrido.pausaMin = 20000;
@@ -1289,6 +1290,18 @@
   ["keydown", "keyup", "keypress"].forEach(function (t) {
     entradaPerfiles.addEventListener(t, function (e) { e.stopPropagation(); });
   });
+  var casillaSeguir = document.createElement("input");   // seguir solo tras cada descanso
+  casillaSeguir.type = "checkbox";
+  try { casillaSeguir.checked = localStorage.getItem("acumulador_seguir_solo") === "si"; } catch (e) { /* */ }
+  casillaSeguir.addEventListener("change", function () {
+    try { localStorage.setItem("acumulador_seguir_solo", casillaSeguir.checked ? "si" : "no"); } catch (e) { /* */ }
+    if (!casillaSeguir.checked && esperaSiguiente) {
+      clearTimeout(esperaSiguiente);
+      esperaSiguiente = null;
+      estadoRecorrido("Listo: no se lanzará la siguiente sesión sola.");
+    }
+  });
+  var esperaSiguiente = null, continuarLista = false;
   var casillaSegura = document.createElement("input");
   casillaSegura.type = "checkbox";
   casillaSegura.checked = true;
@@ -1314,6 +1327,16 @@
   });
   var botonRecorrer = boton(TEXTO_RECORRER, function () {
     if (recorrido) { recorrido.detener = true; estadoRecorrido("Deteniendo…"); return; }
+    var esContinuacion = continuarLista;
+    continuarLista = false;
+    if (esperaSiguiente) {
+      clearTimeout(esperaSiguiente);
+      esperaSiguiente = null;
+      if (!esContinuacion) {
+        estadoRecorrido("Cancelada la siguiente sesión automática.");
+        return;
+      }
+    }
     if (RED === "Reddit") {
       if (!RE_SUBREDDIT.test(location.pathname) && !RE_RHILO.test(location.pathname)) {
         estadoRecorrido("Abre la portada de un subreddit (p. ej. old.reddit.com/r/chile o " +
@@ -1324,7 +1347,7 @@
       var partes = location.pathname.split("/").filter(Boolean);
       var reservadas = /^(home|explore|notifications|messages|i|search|settings|compose)$/i;
       var esPerfil = partes.length === 1 && !reservadas.test(partes[0]);
-      var esBusqueda = !!consultaActual() || (!esPerfil && (listaDeBusquedas().length > 0 ||
+      var esBusqueda = esContinuacion || !!consultaActual() || (!esPerfil && (listaDeBusquedas().length > 0 ||
         (casillaIntercalar.checked && listaDePerfiles().length > 0)));
       if (RED !== "X" || (!esBusqueda && !esPerfil)) {
         estadoRecorrido("Abre el perfil de una cuenta (p. ej. x.com/AccionNacional) o una búsqueda " +
@@ -1351,10 +1374,25 @@
                                "Acumulador: recorrido terminado",
           (recorrido.hechas || 0) + " publicaciones descargadas. " + lineaRecorrido.textContent);
       }
+      var seguirSolo = RED === "X" && esBusqueda && casillaSeguir.checked && modoSeguro() &&
+        !recorrido.problema && !recorrido.porUsuario && recorrido.quedan > 0;
       paginaForzada = null;
       busquedaActual = null;
       quitarMarco();
       recorrido = null;
+      if (seguirSolo) {   // espera el descanso (más 1–5 min al azar) y lanza la siguiente sesión
+        var espera = descansoRestante() + azar(60000, 300000);
+        var hora = new Date(Date.now() + espera).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        esperaSiguiente = setTimeout(function () {
+          esperaSiguiente = null;
+          continuarLista = true;
+          botonRecorrer.click();
+        }, espera);
+        setTimeout(function () {
+          estadoRecorrido(lineaRecorrido.textContent + " Siguiente sesión sola a las " + hora +
+            " (pulsa Recorrer para cancelarla; deja la pestaña abierta y el equipo sin suspender).");
+        }, 0);
+      }
       botonRecorrer.textContent = TEXTO_RECORRER;
       botonRecorrer.style.background = "#1d9bf0";
     });
@@ -1385,7 +1423,7 @@
       etiquetaSegura.appendChild(casillaSegura);
       etiquetaSegura.appendChild(document.createTextNode(" modo seguro: 2–5 min entre búsquedas, " +
         "máx. " + SEGURO.maxTextos + " textos (o " + SEGURO.maxResultados + " resultados) por búsqueda, " +
-        SEGURO.porSesion + " pasos (búsquedas o perfiles) por sesión y 1 h de descanso; se detiene al " +
+        SEGURO.porSesion + " pasos (búsquedas o perfiles) por sesión y 25 min de descanso; se detiene al " +
         "primer aviso de X."));
       var etiquetaIntercalar = document.createElement("label");
       etiquetaIntercalar.style.cssText = "display:block;margin-top:4px";
@@ -1393,7 +1431,13 @@
       etiquetaIntercalar.appendChild(document.createTextNode(" intercalar perfiles: entre búsqueda y " +
         "búsqueda recorre un perfil de esta lista (" + PUBLICACIONES_INTERCALADAS.seguro + " publicaciones " +
         "en modo seguro, " + PUBLICACIONES_INTERCALADAS.normal + " sin él). Cuentan en el tope de la sesión."));
-      [resumen, etiqueta, etiquetaSegura, entradaLista, etiquetaIntercalar, entradaPerfiles, olvidar]
+      var etiquetaSeguir = document.createElement("label");
+      etiquetaSeguir.style.cssText = "display:block;margin-top:4px";
+      etiquetaSeguir.appendChild(casillaSeguir);
+      etiquetaSeguir.appendChild(document.createTextNode(" seguir solo (modo seguro): al terminar el " +
+        "descanso lanza la siguiente sesión hasta acabar las listas; se detiene al primer aviso de X."));
+      [resumen, etiqueta, etiquetaSegura, etiquetaSeguir, entradaLista, etiquetaIntercalar, entradaPerfiles,
+       olvidar]
         .forEach(function (e) { opciones.appendChild(e); });
       filaRecorrido.appendChild(opciones);
     } else {
