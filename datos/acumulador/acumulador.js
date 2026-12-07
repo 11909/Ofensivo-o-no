@@ -307,7 +307,8 @@
   }
 
   function actualizar() {   // solo si cambia: si no, el observador se dispara a sí mismo
-    var t = bloques.length + " textos acumulados";
+    var t = bloques.length + " textos acumulados" +
+      (recorrido && recorrido.totalTextos ? " · " + recorrido.totalTextos + " ya descargados" : "");
     if (contador.textContent !== t) contador.textContent = t;
   }
 
@@ -1045,7 +1046,7 @@
     if (d.querySelector("shreddit-comment, div.thing.comment, shreddit-post, div.thing.link")) return false;
     return RE_AVISO_REDDIT.test((d.title || "") + " " + ((d.body && d.body.innerText) || "").slice(0, 3000));
   }
-  async function bajarYDesplegar(w, d, etiqueta) {
+  async function bajarYDesplegar(w, d, etiqueta) {   // va leyendo: el contador sube en vivo
     var seguro = modoSeguro(), clics = 0, maxClics = seguro ? 25 : 60;
     var sinNovedad = 0, pasos = 0, antes = -1;
     while (sinNovedad < 4 && pasos < 150) {
@@ -1063,11 +1064,14 @@
         await pausa(seguro ? azar(1000, 2500) : azar(400, 1000));
       }
       if (avisoReddit(d)) return { problema: true };
+      try { LECTORES.Reddit(d); } catch (e) { console.warn("Acumulador:", e); }
+      actualizar();
       var n = d.querySelectorAll("shreddit-comment, div.thing.comment").length;
       var abajo = w.innerHeight + w.scrollY >= d.documentElement.scrollHeight - 120;
       if (n === antes && abajo) sinNovedad++; else sinNovedad = 0;
       antes = n;
-      estadoRecorrido(etiqueta + ": " + n + " comentarios · " + clics + " «más respuestas» abiertos…");
+      estadoRecorrido(etiqueta + ": " + bloques.length + " textos (" + n + " comentarios en la página) · " +
+        clics + " «más respuestas» abiertos…");
     }
     return { problema: false };
   }
@@ -1092,7 +1096,7 @@
 
   async function recorrerHilo() {   // el hilo abierto: bajar, desplegar y descargar
     recorrido.hechas = 0;
-    recorrido.enPerfil = true;      // se lee al final, completo
+    recorrido.enPerfil = false;     // se va leyendo mientras baja
     var r = await bajarYDesplegar(window, document, "Hilo");
     recorrido.enPerfil = false;
     if (r.problema) {
@@ -1176,6 +1180,7 @@
       var etiquetaPub = "Publicación " + (recorrido.hechas + 1) + "/" + recorrido.max;
       estadoRecorrido(etiquetaPub + ": leyendo…");
       var doc = null;
+      paginaForzada = url.origin + url.pathname;   // lo leído en el marco va a esta publicación
       if (!marcoBloqueado) {
         var lectura = await leerConScroll(url.href, etiquetaPub);
         if (!lectura) {
@@ -1229,8 +1234,10 @@
       quitarMarco();
       guardarVisitado(clave, pub.id);
       recorrido.hechas++;
+      recorrido.totalTextos = (recorrido.totalTextos || 0) + (nombre ? n : 0);
       estadoRecorrido("Listas " + recorrido.hechas + "/" + recorrido.max +
         (nombre ? " · " + n + " textos · " + nombre : " · sin textos") +
+        " · total de la sesión: " + recorrido.totalTextos + " textos" +
         (marcoBloqueado && !esOld && n < 15 ? " (en old.reddit.com salen más comentarios)" : ""));
 
       // 4. Descansar antes de la siguiente (más en modo seguro)
@@ -1241,7 +1248,8 @@
     quitarMarco();
     if (recorrido.hechas >= recorrido.max) {
       if (seguro) fijarDescanso(SEGURO.descansoSesionReddit);
-      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones." +
+      estadoRecorrido("Terminado: " + recorrido.hechas + " publicaciones, " +
+        (recorrido.totalTextos || 0) + " textos." +
         (seguro ? " Modo seguro: descansa " + minutos(SEGURO.descansoSesionReddit) + " min antes de seguir." :
                   " Vuelve a darle para seguir."));
     }
