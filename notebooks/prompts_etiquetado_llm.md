@@ -1,37 +1,47 @@
 # Prompts para etiquetar comentarios con LLMs (API gratuita o interfaz web)
 
-El notebook `notebooks/ensamble_llm.ipynb` (celda 3) arma los lotes y deja estos mismos prompts en `llm_lotes/prompt_<modelo>.txt` de tu Drive. Este archivo es la copia para leer.
+El notebook `notebooks/etiquetado_llm.ipynb` (celda 4) arma los lotes y deja estos mismos prompts en `ensamble_modelos/llm_lotes/prompt_<modelo>.txt` de tu Drive. Este archivo es la copia para leer.
+
+## Dónde queda todo en Drive
+
+Dentro de `ML /ofensivo_no_ofensivo/ensamble_modelos/`:
+- `comentarios_redes_ensamblados.csv`: el resultado del ensamble (para entrenar, en la red pon `NOMBRE_CSV = "ensamble_modelos/comentarios_redes_ensamblados.csv"`)
+- `comentarios_redes_sin_etiquetas.csv`: todos los comentarios sin las columnas de etiqueta
+- `comentarios_dudosos.csv`: ids donde los modelos no se ponen de acuerdo, para revisar a mano
+- `llm_lotes/`: lotes, prompts, índice de lotes y uso diario de las APIs
+- `llm_respuestas/`: lo que devolvió cada modelo
+
+`comentarios_redes.csv` y las cachés de Robertuito y TweetDetox (`comentarios_redes_pysentimiento.csv`, `comentarios_redes_toxicidad.csv`) se quedan en la carpeta principal porque también las usa el etiquetador.
 
 ## Por API gratuita desde Colab (recomendado)
 
-Los chatbots web no devuelven archivos grandes, así que la **celda 3b** de `notebooks/ensamble_llm.ipynb` manda los mismos lotes a 5 modelos con plan gratuito y guarda cada respuesta en `llm_respuestas/` de tu Drive. Ninguno pide tarjeta.
+Los chatbots web no devuelven archivos grandes, así que la **celda 5** de `notebooks/etiquetado_llm.ipynb` manda los mismos lotes a 3 modelos con plan gratuito y guarda cada respuesta en `ensamble_modelos/llm_respuestas/` de tu Drive. Ninguno pide tarjeta.
 
 | Modelo (archivo) | Proveedor y modelo por defecto | Clave en Secretos | Límite gratuito aprox. (dic. 2026) |
 |---|---|---|---|
 | gemini | Google AI Studio, `gemini-3.5-flash-lite` | `GEMINI_API_KEY` | 15 por minuto, 500 por día |
 | gemma | Google AI Studio, `gemma-4-31b-it` | `GEMINI_API_KEY` (la misma) | 30 por minuto, 14,400 por día |
-| groq | Groq, `openai/gpt-oss-120b` | `GROQ_API_KEY` | 10 por minuto, 100 por día, 8,000 tokens por minuto, 200,000 por día |
-| openrouter | OpenRouter, `nvidia/nemotron-3-ultra-550b-a55b:free` | `OPENROUTER_API_KEY` | 20 por minuto, 50 por día |
 | mistral | Mistral (plan gratuito), `mistral-small-latest` | `MISTRAL_API_KEY` | no publicado; míralo en tu panel |
 
-1. Saca las claves en aistudio.google.com, console.groq.com, openrouter.ai y console.mistral.ai.
+1. Saca las claves en aistudio.google.com y console.mistral.ai.
 2. En Colab, ícono de la llave 🔑 (Secretos): agrégalas y activa "Acceso al notebook". Nunca pegues una clave en el notebook: el repo es público.
-3. Corre las celdas 1, 2 y 3 (en la 3 pon `LOTES_NUEVOS = 9999`), luego la 3b con `MAX_LOTES_POR_MODELO = 1` para probar. Si se ve bien, pon 0: cada modelo trabaja hasta agotar su cuota del día y se detiene. Vuelve a correrla otro día y sigue donde se quedó.
-4. Corre las celdas 5, 6 y 7. El ensamble usa los comentarios que tengan al menos 2 votos, así que puedes ensamblar aunque Groq u OpenRouter vayan atrasados.
+3. En `etiquetado_llm.ipynb` corre las celdas 1 a 4, luego la 5 con `MAX_LOTES_POR_MODELO = 1` para probar. Si se ve bien, pon 0: cada modelo trabaja hasta agotar su cuota del día. Vuelve a correr la celda 5 otro día y sigue donde se quedó. No necesita GPU.
+4. Al mismo tiempo, en otra pestaña, corre `etiquetado_robertuito_tweetdetox.ipynb` con GPU T4: Robertuito y TweetDetox dan un voto extra de ofensivo / no ofensivo.
+5. Cuando quieras, corre `ensamble_modelos.ipynb`: valida, mide y hace el soft voting (Robertuito y TweetDetox pesan la mitad que un LLM, `PESO_BINARIOS`). El ensamble usa los comentarios con al menos 2 votos de LLM. Tus etiquetas a mano no votan: nunca se sobrescriben y sirven para medir a cada modelo y darle su peso.
 
-En los planes gratuitos, Google, Mistral y algunos modelos de OpenRouter pueden usar lo que les mandas para entrenar. Los comentarios ya van anonimizados (@usuario, <URL>).
+En los planes gratuitos, Google y Mistral pueden usar lo que les mandas para entrenar. Los comentarios ya van anonimizados (@usuario, <URL>).
 
 ## A mano en la interfaz web
 
 ## Cómo usarlo
 
-1. Corre las celdas 1–3 del notebook: crea `llm_lotes/lote_001.csv`, `lote_002.csv`… (100 comentarios + 8 de control con tu etiqueta manual, columnas `n, id, pais, texto`).
+1. Corre las celdas 1–4 de `etiquetado_llm.ipynb`: crea `ensamble_modelos/llm_lotes/lote_001.csv`, `lote_002.csv`… (100 comentarios + 8 de control con tu etiqueta manual, columnas `n, id, pais, texto`).
 2. En cada chatbot abre **un chat nuevo por lote** (en chats largos se degradan), adjunta el lote o pega su contenido debajo del prompt, y cambia `NNN` por el número del lote.
-3. Guarda la respuesta en `llm_respuestas/` como `<modelo>_lote_<NNN>.csv` (o `.txt`), o pégala en la celda 4.
+3. Guarda la respuesta en `ensamble_modelos/llm_respuestas/` como `<modelo>_lote_<NNN>.csv` (o `.txt`), o pégala en la celda 6 de `etiquetado_llm.ipynb`.
 4. Si una respuesta sale cortada ("... y así sucesivamente"), pídele "continúa desde la fila n=XX con el mismo encabezado" y pega ambas partes en el mismo archivo: el notebook junta lo que encuentre y te dice cuántas faltan.
-5. Corre las celdas 5–7: valida, mide a cada modelo contra tus etiquetas manuales, hace el soft voting y guarda `comentarios_ensamble_llm.csv` en Drive.
+5. Corre `ensamble_modelos.ipynb`: valida, mide a cada modelo contra tus etiquetas manuales, hace el soft voting y guarda `ensamble_modelos/comentarios_redes_ensamblados.csv` en Drive.
 
-**Opción: todo de una vez.** La celda 2b exporta `comentarios_sin_etiquetas.csv` con todos los comentarios y sin etiquetas (sin `clase`, `etiqueta` ni `origen_clase`; las demás columnas se quedan). Si se lo das completo a un chatbot (o por partes), usa el mismo prompt cambiando "lote" por "archivo" y guarda la respuesta como `<modelo>_todos.csv` (o `<modelo>_todos_1.csv`, `_2`…). Ojo: ningún chat web devuelve miles de filas en una sola respuesta, así que tendrás que pedirle que siga por partes.
+**Opción: todo de una vez.** La celda 3 de `etiquetado_llm.ipynb` exporta `ensamble_modelos/comentarios_redes_sin_etiquetas.csv` con todos los comentarios y sin etiquetas (sin `clase`, `etiqueta` ni `origen_clase`; las demás columnas se quedan). Si se lo das completo a un chatbot (o por partes), usa el mismo prompt cambiando "lote" por "archivo" y guarda la respuesta como `<modelo>_todos.csv` (o `<modelo>_todos_1.csv`, `_2`…). Ojo: ningún chat web devuelve miles de filas en una sola respuesta, así que tendrás que pedirle que siga por partes.
 
 Por qué el modelo no devuelve el texto ni todas las columnas de `comentarios_redes.csv`: copiar 100 textos con emojis y comas es donde los chatbots más se equivocan (los cambian, los cortan o rompen el CSV) y gasta casi todo el límite de salida. Por eso solo devuelven `n,id,clase,p_o,p_n,p_g` y el notebook los une con `comentarios_redes.csv` por `id` (y si un id viene alterado, lo recupera con `n`).
 
@@ -39,7 +49,7 @@ Las probabilidades que da un chatbot son su propia estimación, no una probabili
 
 ## Claude (claude.ai)
 
-Adjunta `lote_NNN.csv` (botón +) y pega el prompt. Claude crea el archivo; descárgalo y súbelo a `llm_respuestas/`. Con archivo adjunto aguanta lotes de 200.
+Adjunta `lote_NNN.csv` (botón +) y pega el prompt. Claude crea el archivo; descárgalo y súbelo a `ensamble_modelos/llm_respuestas/`. Con archivo adjunto aguanta lotes de 200.
 
 ````text
 Eres un anotador experto en español latinoamericano coloquial (sobre todo de México, y también de Chile, Colombia, Perú, Venezuela y Argentina). Vas a etiquetar comentarios de redes sociales (X y Reddit) para entrenar un clasificador de texto ofensivo.
@@ -121,7 +131,7 @@ Al terminar, después del archivo, escribe solo una línea con el conteo: "o=__,
 
 ## Gemini (gemini.google.com)
 
-Adjunta el lote o pega su contenido debajo del prompt. Copia la respuesta completa (botón copiar) y pégala en la celda 4 del notebook, o guárdala como `gemini_lote_NNN.txt` en `llm_respuestas/`.
+Adjunta el lote o pega su contenido debajo del prompt. Copia la respuesta completa (botón copiar) y pégala en la celda 6 de `etiquetado_llm.ipynb`, o guárdala como `gemini_lote_NNN.txt` en `ensamble_modelos/llm_respuestas/`.
 
 ````text
 Eres un anotador experto en español latinoamericano coloquial (sobre todo de México, y también de Chile, Colombia, Perú, Venezuela y Argentina). Vas a etiquetar comentarios de redes sociales (X y Reddit) para entrenar un clasificador de texto ofensivo.
@@ -162,7 +172,7 @@ Al terminar, después del archivo, escribe solo una línea con el conteo: "o=__,
 
 ## DeepSeek (chat.deepseek.com)
 
-Desactiva "Search". DeepThink puede quedarse activado (tarda más pero razona mejor los casos dudosos). Adjunta el lote o pega su contenido y luego usa la celda 4 del notebook.
+Desactiva "Search". DeepThink puede quedarse activado (tarda más pero razona mejor los casos dudosos). Adjunta el lote o pega su contenido y luego usa la celda 6 de `etiquetado_llm.ipynb`.
 
 ````text
 Eres un anotador experto en español latinoamericano coloquial (sobre todo de México, y también de Chile, Colombia, Perú, Venezuela y Argentina). Vas a etiquetar comentarios de redes sociales (X y Reddit) para entrenar un clasificador de texto ofensivo.
