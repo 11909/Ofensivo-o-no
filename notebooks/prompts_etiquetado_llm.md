@@ -1,6 +1,27 @@
-# Prompts para etiquetar con Claude, Gemini, ChatGPT y DeepSeek (interfaz web)
+# Prompts para etiquetar comentarios con LLMs (API gratuita o interfaz web)
 
 El notebook `notebooks/ensamble_llm.ipynb` (celda 3) arma los lotes y deja estos mismos prompts en `llm_lotes/prompt_<modelo>.txt` de tu Drive. Este archivo es la copia para leer.
+
+## Por API gratuita desde Colab (recomendado)
+
+Los chatbots web no devuelven archivos grandes, así que la **celda 3b** de `notebooks/ensamble_llm.ipynb` manda los mismos lotes a 5 modelos con plan gratuito y guarda cada respuesta en `llm_respuestas/` de tu Drive. Ninguno pide tarjeta.
+
+| Modelo (archivo) | Proveedor y modelo por defecto | Clave en Secretos | Límite gratuito aprox. (dic. 2026) |
+|---|---|---|---|
+| gemini | Google AI Studio, `gemini-3.5-flash-lite` | `GEMINI_API_KEY` | 15 por minuto, 500 por día |
+| gemma | Google AI Studio, `gemma-4-31b-it` | `GEMINI_API_KEY` (la misma) | 30 por minuto, 14,400 por día |
+| groq | Groq, `openai/gpt-oss-120b` | `GROQ_API_KEY` | 10 por minuto, 100 por día, 8,000 tokens por minuto, 200,000 por día |
+| openrouter | OpenRouter, `nvidia/nemotron-3-ultra-550b-a55b:free` | `OPENROUTER_API_KEY` | 20 por minuto, 50 por día |
+| mistral | Mistral (plan gratuito), `mistral-small-latest` | `MISTRAL_API_KEY` | no publicado; míralo en tu panel |
+
+1. Saca las claves en aistudio.google.com, console.groq.com, openrouter.ai y console.mistral.ai.
+2. En Colab, ícono de la llave 🔑 (Secretos): agrégalas y activa "Acceso al notebook". Nunca pegues una clave en el notebook: el repo es público.
+3. Corre las celdas 1, 2 y 3 (en la 3 pon `LOTES_NUEVOS = 9999`), luego la 3b con `MAX_LOTES_POR_MODELO = 1` para probar. Si se ve bien, pon 0: cada modelo trabaja hasta agotar su cuota del día y se detiene. Vuelve a correrla otro día y sigue donde se quedó.
+4. Corre las celdas 5, 6 y 7. El ensamble usa los comentarios que tengan al menos 2 votos, así que puedes ensamblar aunque Groq u OpenRouter vayan atrasados.
+
+En los planes gratuitos, Google, Mistral y algunos modelos de OpenRouter pueden usar lo que les mandas para entrenar. Los comentarios ya van anonimizados (@usuario, <URL>).
+
+## A mano en la interfaz web
 
 ## Cómo usarlo
 
